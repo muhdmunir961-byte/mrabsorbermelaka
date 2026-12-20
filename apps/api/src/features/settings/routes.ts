@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { SettingInput } from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { listSettings, setSetting } from './service.js';
+import { deleteSetting, listSettings, setSetting } from './service.js';
 
 const KeyParams = z
   .object({
@@ -27,5 +27,11 @@ export const settingRoutes: FastifyPluginAsync = async (app) => {
     const { key } = parseInput(KeyParams, request.params);
     const { value } = parseInput(SettingInput, request.body);
     return setSetting(user, key, value);
+  });
+
+  app.delete('/:key', async (request) => {
+    const user = await currentUser(request);
+    const { key } = parseInput(KeyParams, request.params);
+    return deleteSetting(user, key);
   });
 };
