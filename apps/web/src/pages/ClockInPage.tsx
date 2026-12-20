@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 import { Link } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
+import { PinInput } from '../components/PinInput';
 
 const ContextSchema = z.object({
   branchName: z.string(),
@@ -215,23 +216,7 @@ export function ClockInPage() {
                 className="space-y-3"
                 noValidate
               >
-                <div>
-                  <label htmlFor="clock-pin" className="block text-sm font-medium">
-                    Kod PIN (6 digit)
-                  </label>
-                  <input
-                    id="clock-pin"
-                    name="pin"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    required
-                    value={pin}
-                    onChange={(event) => setPin(event.target.value)}
-                    className="tabular mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2.5 text-center text-lg tracking-[0.4em]"
-                  />
-                </div>
+                <PinInput id="clock-pin" label="Kod PIN (6 digit)" value={pin} onChange={setPin} />
 
                 <button
                   type="submit"
@@ -257,7 +242,7 @@ export function ClockInPage() {
       </section>
 
       <p className="mx-auto max-w-md text-center text-xs text-ink-muted">
-        PIN demo: 123456. Server menyemak jarak sebenar terhadap geofence cawangan.
+        Server menyemak jarak sebenar terhadap geofence cawangan.
       </p>
     </div>
   );

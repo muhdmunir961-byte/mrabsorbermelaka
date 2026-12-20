@@ -4,6 +4,7 @@ import { AnnouncementItem } from '@mr/shared';
 import { AttendanceSummary, JobBoard, formatRinggit } from '@mr/shared';
 import type { JobCard } from '@mr/shared';
 import { ApiError, api } from '../lib/api';
+import { PinInput } from '../components/PinInput';
 import { useSession } from '../lib/session';
 
 const MyRecordSchema = z
@@ -171,23 +172,7 @@ export function StaffHomePage() {
               void clockIn();
             }}
           >
-            <div>
-              <label htmlFor="pin" className="block text-sm font-medium">
-                Kod PIN (6 digit)
-              </label>
-              <input
-                id="pin"
-                name="pin"
-                inputMode="numeric"
-                autoComplete="off"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                required
-                value={pin}
-                onChange={(event) => setPin(event.target.value)}
-                className="tabular mt-1 w-40 rounded-control border border-border-strong px-3 py-2.5 text-center text-lg tracking-[0.3em]"
-              />
-            </div>
+            <PinInput id="pin" label="Kod PIN (6 digit)" value={pin} onChange={setPin} />
             <button
               type="submit"
               disabled={busy}
@@ -196,7 +181,7 @@ export function StaffHomePage() {
               {busy ? 'Merekod…' : 'Daftar masuk'}
             </button>
             <p className="w-full text-xs text-ink-muted">
-              Lokasi anda disemak terhadap kawasan bengkel. PIN demo: 123456.
+              Lokasi anda disemak terhadap kawasan bengkel.
             </p>
           </form>
         )}

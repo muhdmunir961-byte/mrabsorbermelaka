@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { z } from 'zod';
 import { AppShell } from './components/AppShell';
 import { ApiError, api } from './lib/api';
+import { PinInput } from './components/PinInput';
 import { useSession } from './lib/session';
 import { AdminPage } from './pages/AdminPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
@@ -30,6 +31,10 @@ function PinSetupGate({ onDone }: { onDone: () => void }) {
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    if (pin.length !== 6) {
+      setError('Masukkan 6 digit PIN.');
+      return;
+    }
     if (pin !== confirm) {
       setError('PIN dan ulangannya tidak sama.');
       return;
@@ -49,12 +54,12 @@ function PinSetupGate({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-canvas px-4">
+    <main className="grid min-h-dvh place-items-center bg-canvas px-4 py-8">
       <form
         onSubmit={(event) => {
           void submit(event);
         }}
-        className="w-full max-w-sm rounded-panel border border-border bg-surface p-6"
+        className="w-full max-w-sm rounded-panel border border-border bg-surface p-6 shadow-sm"
         noValidate
       >
         <h1 className="text-xl font-bold">Tetapkan PIN kehadiran</h1>
@@ -62,45 +67,24 @@ function PinSetupGate({ onDone }: { onDone: () => void }) {
           PIN 6 digit digunakan untuk daftar masuk dan keluar. Elakkan PIN mudah seperti 123456.
         </p>
 
-        <div className="mt-5 space-y-4">
-          <div>
-            <label htmlFor="new-pin" className="block text-sm font-medium">
-              PIN baharu
-            </label>
-            <input
-              id="new-pin"
-              type="password"
-              inputMode="numeric"
-              autoComplete="new-password"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              value={pin}
-              onChange={(event) => setPin(event.target.value)}
-              className="tabular mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2.5 text-center text-lg tracking-[0.4em]"
-            />
-          </div>
-          <div>
-            <label htmlFor="confirm-pin" className="block text-sm font-medium">
-              Ulang PIN
-            </label>
-            <input
-              id="confirm-pin"
-              type="password"
-              inputMode="numeric"
-              autoComplete="new-password"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
-              className="tabular mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2.5 text-center text-lg tracking-[0.4em]"
-            />
-          </div>
+        <div className="mt-6 space-y-5">
+          <PinInput
+            id="new-pin"
+            label="PIN baharu (6 digit)"
+            value={pin}
+            onChange={setPin}
+            autoFocus
+          />
+          <PinInput
+            id="confirm-pin"
+            label="Ulang PIN baharu"
+            value={confirm}
+            onChange={setConfirm}
+          />
         </div>
 
         {error ? (
-          <p role="alert" className="mt-3 text-sm text-accent">
+          <p role="alert" className="mt-4 text-sm text-accent">
             {error}
           </p>
         ) : null}
@@ -108,7 +92,7 @@ function PinSetupGate({ onDone }: { onDone: () => void }) {
         <button
           type="submit"
           disabled={busy}
-          className="mt-5 w-full rounded-control bg-accent px-4 py-2.5 text-sm font-bold text-accent-ink disabled:opacity-60"
+          className="mt-5 min-h-11 w-full rounded-control bg-accent px-4 py-2.5 text-sm font-bold text-accent-ink disabled:opacity-60"
         >
           {busy ? 'Menyimpan…' : 'Simpan PIN'}
         </button>

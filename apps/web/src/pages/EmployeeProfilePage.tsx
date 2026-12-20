@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
 import { useSession } from '../lib/session';
 import { ProfileEditCard } from './ProfileEditCard';
+import { PinChangeCard } from './PinChangeCard';
 
 const ROLE_LABEL: Record<string, string> = {
   STAFF: 'Mekanik',
@@ -390,6 +391,7 @@ export function EmployeeProfilePage() {
           </p>
         </section>
       ) : null}
+      {isSelf ? <PinChangeCard /> : null}
       {isAdmin ? <ProfileEditCard profile={profile} onSaved={load} /> : null}
     </div>
   );
