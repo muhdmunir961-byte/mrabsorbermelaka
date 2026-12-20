@@ -52,6 +52,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const nonce = randomBytes(16).toString('base64url');
       reply.setCookie(STATE_COOKIE, JSON.stringify({ state, nonce }), {
         httpOnly: true,
+        ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
         sameSite: 'lax',
         secure: env.NODE_ENV === 'production',
         path: '/',

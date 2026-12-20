@@ -66,6 +66,7 @@ export function decodeSession(token: string | undefined): SessionUser | null {
 
 export const sessionCookieOptions = {
   httpOnly: true,
+  ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
   // The web app reaches the API through its own origin (nginx in the container,
   // a Pages worker on Cloudflare), so the cookie is always first-party and 'lax'
   // is enough. It is also the stricter choice: 'none' would send this cookie on

@@ -32,6 +32,7 @@ const TRACKED = [
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
   'GOOGLE_REDIRECT_URI',
+  'COOKIE_DOMAIN',
 ] as const;
 
 function describeEnvironment(): string {
@@ -84,6 +85,8 @@ const EnvSchema = z.object({
   GOOGLE_REDIRECT_URI: optionalString(z.string().url()),
   /** Public web origin used after Google login redirects back to the app. */
   APP_BASE_URL: optionalString(z.string().url()),
+  /** Optional cookie Domain (e.g. .example.com) so the web and API subdomains share a session. */
+  COOKIE_DOMAIN: optionalString(z.string().min(1)),
   /** Comma-separated Google email domains allowed to sign in (empty allows any). */
   GOOGLE_ALLOWED_DOMAINS: z
     .string()
