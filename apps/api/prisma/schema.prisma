@@ -1,85 +1,23 @@
-// Mr. Absorber Melaka - HR system data model.
+// Mr. Absorber Melaka - HR system data model (Turso/libSQL).
 // Money is always an integer number of sen (1 RM = 100 sen), never a float.
-// Every timestamp is stored in UTC; date-only columns use @db.Date.
+// Every timestamp is stored in UTC; date-only columns use ISO date strings.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
-}
-
-enum Role {
-  STAFF
-  FOREMAN
-  ADMIN_HR
-  OWNER
-}
-
-enum EmploymentStatus {
-  ACTIVE
-  SUSPENDED
-  TERMINATED
-}
-
-enum BranchCode {
-  MELAKA_UTAMA
-  AYER_KEROH
-}
-
-enum AttendanceState {
-  PRESENT
-  LATE
-  ON_MC
-  ABSENT
-  LEAVE
-}
-
-enum ClockMethod {
-  FACE
-  PIN
-  MANUAL
-}
-
-enum JobStatus {
-  ASSIGNED
-  IN_PROGRESS
-  BLOCKED
-  COMPLETED
-  CANCELLED
-}
-
-enum LeaveType {
-  ANNUAL
-  MEDICAL
-  EMERGENCY
-  UNPAID
-  MATERNITY
-}
-
-enum RequestStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  CANCELLED
-}
-
-enum PayrollStatus {
-  DRAFT
-  PENDING_APPROVAL
-  APPROVED
-  PAID
+  provider = "sqlite"
 }
 
 model Branch {
-  id              String     @id @default(uuid()) @db.Uuid
-  code            BranchCode @unique
+  id              String   @id @default(uuid())
+  code            String   @unique
   name            String
-  latitude        Decimal    @db.Decimal(9, 6)
-  longitude       Decimal    @db.Decimal(9, 6)
+  latitude        Float
+  longitude       Float
   geofenceRadiusM Int
-  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  createdAt       DateTime @default(now())
 
   employees     Employee[]
   jobs          Job[]
@@ -87,117 +25,79 @@ model Branch {
 }
 
 model Employee {
-  id                       String           @id @default(uuid()) @db.Uuid
+  id                       String   @id @default(uuid())
   fullName                 String
   // Phone stays plaintext: it is the login identifier and needs exact lookup.
   // Every other personal field below is encrypted at rest (see src/crypto/field.ts).
-  phone                    String           @unique
+  phone                    String   @unique
+  email                    String?  @unique
+  googleSub                String?  @unique
   identityCardEnc          String
-  identityCardIndex        String           @unique
+  identityCardIndex        String   @unique
   addressEnc               String
   emergencyContactName     String
   emergencyContactPhoneEnc String?
   maritalStatus            String
-  role                     Role
-  status                   EmploymentStatus @default(ACTIVE)
-  joinedOn                 DateTime         @db.Date
+  role                     String
+  status                   String   @default("ACTIVE")
+  joinedOn                 DateTime
   avatarUrl                String?
   pinHash                  String?
-  telegramUserId           String?          @unique
   baseSalaryEnc            String
   hourlyRateEnc            String
-  leaveEntitlementDays     Int              @default(21)
-  branchId                 String           @db.Uuid
-  createdAt                DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt                DateTime         @updatedAt @db.Timestamptz(3)
+  leaveEntitlementDays     Int      @default(21)
+  branchId                 String
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 
-  branch             Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  attendance         AttendanceRecord[]
-  jobsAssigned       Job[]                  @relation("JobAssignee")
-  leaveRequests      LeaveRequest[]
-  leaveBalances      LeaveBalance[]
-  attachments        Attachment[]
-  notifications      Notification[]
-  announcements      Announcement[]
-  payrollLines       PayrollLine[]
-  faceEnrollment     FaceEnrollment?
-  telegramLinkTokens TelegramLinkToken[]
-  telegramLogins     TelegramLoginRequest[]
-  telegramDecisions  TelegramLoginRequest[] @relation("TelegramLoginDecidedBy")
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  attendance     AttendanceRecord[]
+  jobsAssigned   Job[]          @relation("JobAssignee")
+  leaveRequests  LeaveRequest[]
+  leaveBalances  LeaveBalance[]
+  attachments    Attachment[]
+  notifications  Notification[]
+  announcements  Announcement[]
+  payrollLines   PayrollLine[]
+  faceEnrollment FaceEnrollment?
 
   @@index([branchId, status])
   @@index([role])
 }
 
-/// A sign-in waiting for an HR decision. The user proves which phone number they
-/// control by sharing their own Telegram contact; an administrator then decides
-/// whether the bot may hand out the one-time code.
-model TelegramLoginRequest {
-  id             String        @id @default(uuid()) @db.Uuid
-  /// Telegram user id of the person asking to sign in.
-  telegramUserId String
-  /// The number they shared, already normalised to +60 form.
-  phone          String
-  status         RequestStatus @default(PENDING)
-  employeeId     String?       @db.Uuid
-  decidedById    String?       @db.Uuid
-  decidedAt      DateTime?     @db.Timestamptz(3)
-  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
-
-  employee  Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  decidedBy Employee? @relation("TelegramLoginDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
-
-  @@index([telegramUserId, status])
-  @@index([status, createdAt])
-}
-
-model TelegramLinkToken {
-  id         String    @id @default(uuid()) @db.Uuid
-  tokenHash  String    @unique
-  employeeId String?   @db.Uuid
-  phone      String
-  expiresAt  DateTime  @db.Timestamptz(3)
-  usedAt     DateTime? @db.Timestamptz(3)
-  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
-
-  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([employeeId, expiresAt])
-}
-
 model FaceEnrollment {
-  id            String   @id @default(uuid()) @db.Uuid
-  employeeId    String   @unique @db.Uuid
+  id            String   @id @default(uuid())
+  employeeId    String   @unique
   /// AES-256-GCM ciphertext of the enrolled photo (data URL).
   referenceEnc  String
-  /// AES-256-GCM ciphertext of the 128-float descriptor as JSON.
+  /// AES-256-GCM ciphertext of the face data as JSON.
   descriptorEnc String
-  enrolledAt    DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  enrolledAt    DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 }
 
 model Customer {
-  id       String    @id @default(uuid()) @db.Uuid
+  id       String    @id @default(uuid())
   name     String
   phone    String?
   vehicles Vehicle[]
 }
 
 model Vehicle {
-  id          String   @id @default(uuid()) @db.Uuid
+  id          String   @id @default(uuid())
   plateNumber String   @unique
   model       String
-  customerId  String   @db.Uuid
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  customerId  String
+  createdAt   DateTime @default(now())
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
   jobs     Job[]
 }
 
 model ServiceType {
-  id                   String @id @default(uuid()) @db.Uuid
+  id                   String @id @default(uuid())
   name                 String @unique
   defaultMinutes       Int
   defaultCommissionSen Int
@@ -206,18 +106,18 @@ model ServiceType {
 }
 
 model Job {
-  id               String    @id @default(uuid()) @db.Uuid
-  branchId         String    @db.Uuid
-  vehicleId        String    @db.Uuid
-  serviceTypeId    String    @db.Uuid
-  assigneeId       String?   @db.Uuid
-  status           JobStatus @default(ASSIGNED)
+  id               String    @id @default(uuid())
+  branchId         String
+  vehicleId        String
+  serviceTypeId    String
+  assigneeId       String?
+  status           String    @default("ASSIGNED")
   progressPct      Int       @default(0)
   commissionSen    Int
   estimatedMinutes Int
-  startedAt        DateTime? @db.Timestamptz(3)
-  completedAt      DateTime? @db.Timestamptz(3)
-  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
 
   branch      Branch      @relation(fields: [branchId], references: [id], onDelete: Restrict)
   vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
@@ -229,16 +129,16 @@ model Job {
 }
 
 model AttendanceRecord {
-  id                String          @id @default(uuid()) @db.Uuid
-  employeeId        String          @db.Uuid
-  workDate          DateTime        @db.Date
-  state             AttendanceState
-  method            ClockMethod
-  clockInAt         DateTime?       @db.Timestamptz(3)
-  clockOutAt        DateTime?       @db.Timestamptz(3)
+  id                String    @id @default(uuid())
+  employeeId        String
+  workDate          DateTime
+  state             String
+  method            String
+  clockInAt         DateTime?
+  clockOutAt        DateTime?
   geofenceDistanceM Int?
-  lateMinutes       Int             @default(0)
-  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  lateMinutes       Int       @default(0)
+  createdAt         DateTime  @default(now())
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
@@ -247,20 +147,20 @@ model AttendanceRecord {
 }
 
 model LeaveRequest {
-  id           String        @id @default(uuid()) @db.Uuid
-  employeeId   String        @db.Uuid
-  type         LeaveType
-  status       RequestStatus @default(PENDING)
-  startDate    DateTime      @db.Date
-  endDate      DateTime      @db.Date
+  id           String    @id @default(uuid())
+  employeeId   String
+  type         String
+  status       String    @default("PENDING")
+  startDate    DateTime
+  endDate      DateTime
   days         Int
   reason       String
   clinicName   String?
-  documentId   String?       @db.Uuid
-  decidedById  String?       @db.Uuid
-  decidedAt    DateTime?     @db.Timestamptz(3)
+  documentId   String?
+  decidedById  String?
+  decidedAt    DateTime?
   decisionNote String?
-  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  createdAt    DateTime  @default(now())
 
   employee Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   document Attachment? @relation(fields: [documentId], references: [id], onDelete: SetNull)
@@ -270,8 +170,8 @@ model LeaveRequest {
 }
 
 model LeaveBalance {
-  id              String @id @default(uuid()) @db.Uuid
-  employeeId      String @db.Uuid
+  id              String @id @default(uuid())
+  employeeId      String
   year            Int
   entitlementDays Int
   usedDays        Int    @default(0)
@@ -283,26 +183,26 @@ model LeaveBalance {
 }
 
 model Attachment {
-  id         String   @id @default(uuid()) @db.Uuid
-  employeeId String   @db.Uuid
+  id         String   @id @default(uuid())
+  employeeId String
   kind       String
   mimeType   String
   sizeBytes  Int
   storageKey String   @unique
-  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  createdAt  DateTime @default(now())
 
   employee      Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   leaveRequests LeaveRequest[]
 }
 
 model PayrollRun {
-  id           String        @id @default(uuid()) @db.Uuid
+  id           String    @id @default(uuid())
   periodYear   Int
   periodMonth  Int
-  status       PayrollStatus @default(DRAFT)
-  approvedById String?       @db.Uuid
-  approvedAt   DateTime?     @db.Timestamptz(3)
-  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  status       String    @default("DRAFT")
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime  @default(now())
 
   lines PayrollLine[]
 
@@ -310,11 +210,11 @@ model PayrollRun {
 }
 
 model PayrollLine {
-  id            String  @id @default(uuid()) @db.Uuid
-  runId         String  @db.Uuid
-  employeeId    String  @db.Uuid
+  id            String  @id @default(uuid())
+  runId         String
+  employeeId    String
   baseSalarySen Int
-  overtimeHours Decimal @db.Decimal(4, 1)
+  overtimeHours Float
   commissionSen Int
   deductionsSen Int
   netPaySen     Int
@@ -328,12 +228,12 @@ model PayrollLine {
 }
 
 model Announcement {
-  id          String   @id @default(uuid()) @db.Uuid
-  branchId    String?  @db.Uuid
-  authorId    String   @db.Uuid
+  id          String   @id @default(uuid())
+  branchId    String?
+  authorId    String
   title       String
   body        String
-  publishedAt DateTime @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime @default(now())
 
   branch Branch?  @relation(fields: [branchId], references: [id], onDelete: Cascade)
   author Employee @relation(fields: [authorId], references: [id], onDelete: Cascade)
@@ -342,15 +242,30 @@ model Announcement {
 }
 
 model Notification {
-  id         String    @id @default(uuid()) @db.Uuid
-  employeeId String    @db.Uuid
+  id         String    @id @default(uuid())
+  employeeId String
   kind       String
   title      String
   body       String
-  readAt     DateTime? @db.Timestamptz(3)
-  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
 
   employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId, readAt])
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorName  String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
 }

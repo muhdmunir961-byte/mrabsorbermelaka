@@ -3,6 +3,7 @@ import type { SessionUser } from '../../auth/session.js';
 import { forbidden, notFound, validationFailed } from '../../errors.js';
 import { newStorageKey, storage } from '../../storage/documents.js';
 import { documentRepository as repo } from './repository.js';
+import { recordAudit } from '../audit/service.js';
 
 /**
  * Magic-number check. The client's Content-Type is a claim, not evidence, so the
@@ -71,6 +72,14 @@ export async function upload(
     storageKey,
   });
 
+  await recordAudit({
+    actor: user,
+    action: 'DOCUMENT_UPLOADED',
+    entityType: 'Attachment',
+    entityId: record.id,
+    metadata: { kind: record.kind, mimeType: sniffed, sizeBytes: body.length },
+  });
+
   return {
     id: record.id,
     kind: record.kind as DocumentKind,
@@ -121,4 +130,10 @@ export async function removeDocument(user: SessionUser, documentId: string): Pro
 
   await storage.remove(row.storageKey);
   await repo.remove(row.id);
+  await recordAudit({
+    actor: user,
+    action: 'DOCUMENT_DELETED',
+    entityType: 'Attachment',
+    entityId: documentId,
+  });
 }

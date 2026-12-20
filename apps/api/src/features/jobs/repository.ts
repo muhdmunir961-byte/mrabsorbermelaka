@@ -9,9 +9,12 @@ const withRelations = {
 export type JobRow = Awaited<ReturnType<typeof jobRepository.listByStatus>>[number];
 
 export const jobRepository = {
-  listByStatus(status: JobStatus[], branchId?: string) {
+  listByStatus(status: JobStatus[], branchCode?: string) {
     return prisma.job.findMany({
-      where: { status: { in: status }, ...(branchId ? { branchId } : {}) },
+      where: {
+        status: { in: status },
+        ...(branchCode ? { branch: { code: branchCode } } : {}),
+      },
       include: withRelations,
       orderBy: { createdAt: 'asc' },
       take: 50,

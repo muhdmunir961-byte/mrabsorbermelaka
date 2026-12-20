@@ -1,3 +1,8 @@
+import {
+  LeaveType as LeaveTypeSchema,
+  RequestStatus as RequestStatusSchema,
+  Role as RoleSchema,
+} from '@mr/shared';
 import type {
   ApprovalInput,
   BatchApprovalInput,
@@ -7,13 +12,12 @@ import type {
   LeaveSubmission,
   LeaveType,
   McRequestInput,
-  RequestStatus,
-  Role,
 } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, notFound, validationFailed } from '../../errors.js';
 import { leaveRepository as repo } from './repository.js';
-import { notifyLeaveApprovalPersonal, notifyMonitoringGroup } from '../telegram/service.js';
+import { recordAudit } from '../audit/service.js';
+import { notifyEmployees } from '../notifications/service.js';
 import {
   consumesEntitlement,
   countLeaveDays,
@@ -27,8 +31,8 @@ import {
 interface RequestShape {
   id: string;
   employeeId: string;
-  type: LeaveType;
-  status: RequestStatus;
+  type: string;
+  status: string;
   startDate: Date;
   endDate: Date;
   days: number;
@@ -41,8 +45,8 @@ function toLeaveRequest(row: RequestShape): LeaveRequest {
   return {
     id: row.id,
     employeeId: row.employeeId,
-    type: row.type,
-    status: row.status,
+    type: LeaveTypeSchema.parse(row.type),
+    status: RequestStatusSchema.parse(row.status),
     startDate: row.startDate.toISOString().slice(0, 10),
     endDate: row.endDate.toISOString().slice(0, 10),
     days: row.days,
@@ -52,7 +56,7 @@ function toLeaveRequest(row: RequestShape): LeaveRequest {
   };
 }
 
-type Employee = { id: string; fullName: string; role: Role; leaveEntitlementDays: number };
+type Employee = { id: string; fullName: string; role: string; leaveEntitlementDays: number };
 
 interface SubmitArgs {
   type: LeaveType;
@@ -110,20 +114,13 @@ async function submit(employee: Employee, args: SubmitArgs): Promise<LeaveSubmis
 
   const names = overlaps.map((row) => row.employee.fullName);
 
-  void notifyLeaveApprovalPersonal(
-    created.id,
-    `Permohonan ${args.type} baharu\nPekerja: ${employee.fullName}\nTarikh: ${args.startDate} hingga ${args.endDate}\nHari: ${days}\nSebab: ${args.reason}`,
-  );
-  void notifyMonitoringGroup(
-    [
-      `Permohonan ${args.type} baharu`,
-      `Pekerja: ${employee.fullName}`,
-      `Tarikh: ${args.startDate} hingga ${args.endDate} (${days} hari)`,
-      // The reason is the main thing a reader judges the request by, so it belongs
-      // in the group copy too, not only in the approver's private message.
-      `Sebab: ${args.reason}`,
-    ].join('\n'),
-  );
+  await recordAudit({
+    actor: { employeeId: employee.id, fullName: employee.fullName },
+    action: 'LEAVE_SUBMITTED',
+    entityType: 'LeaveRequest',
+    entityId: created.id,
+    metadata: { type: args.type, days, startDate: args.startDate, endDate: args.endDate },
+  });
 
   return {
     request: toLeaveRequest(created),
@@ -143,6 +140,15 @@ export async function submitLeave(
 ): Promise<LeaveSubmission> {
   const employee = await repo.findEmployee(user.employeeId);
   if (!employee) throw notFound('Your employee record could not be found');
+
+  if (input.attachmentId) {
+    const document = await repo.findDocument(input.attachmentId, employee.id);
+    if (!document) {
+      throw validationFailed([
+        { path: 'attachmentId', message: 'Dokumen sokongan tidak dijumpai untuk akaun ini.' },
+      ]);
+    }
+  }
 
   return submit(employee, {
     type: input.type,
@@ -191,7 +197,7 @@ export async function pendingQueue(): Promise<LeaveQueueItem[]> {
   return rows.map((row) => ({
     ...toLeaveRequest(row),
     employeeName: row.employee.fullName,
-    employeeRole: row.employee.role,
+    employeeRole: RoleSchema.parse(row.employee.role),
     clinicName: row.clinicName,
     documentId: row.documentId,
   }));
@@ -224,19 +230,20 @@ async function decideOne(
   });
 
   if (!updated) throw conflict('That request was already decided by someone else');
-  const note = input.note?.trim();
-  void notifyMonitoringGroup(
-    [
-      `Permohonan ${request.type} ${input.decision === 'APPROVE' ? 'DILULUSKAN' : 'DITOLAK'}`,
-      `Pekerja: ${request.employee.fullName}`,
-      `Tarikh: ${request.startDate.toISOString().slice(0, 10)} hingga ${request.endDate
-        .toISOString()
-        .slice(0, 10)} (${request.days} hari)`,
-      `Sebab permohonan: ${request.reason}`,
-      `Oleh: ${approver.fullName}`,
-      ...(note ? [`Nota: ${note}`] : []),
-    ].join('\n'),
-  );
+  await recordAudit({
+    actor: approver,
+    action: 'LEAVE_DECIDED',
+    entityType: 'LeaveRequest',
+    entityId: id,
+    metadata: { decision: input.decision, note: input.note ?? null },
+  });
+  await notifyEmployees([request.employeeId], {
+    kind: 'LEAVE_DECISION',
+    title: input.decision === 'APPROVE' ? 'Permohonan cuti diluluskan' : 'Permohonan cuti ditolak',
+    body: `${request.type} · ${request.startDate.toISOString().slice(0, 10)} hingga ${request.endDate
+      .toISOString()
+      .slice(0, 10)}`,
+  });
   return toLeaveRequest(updated);
 }
 
@@ -273,4 +280,19 @@ export async function myBalance(user: SessionUser) {
     pendingDays: balance.pendingDays,
     remainingDays: remainingLeaveDays(balance),
   };
+}
+
+export async function teamLeaveCalendar(user: SessionUser) {
+  const employee = await repo.findEmployee(user.employeeId);
+  if (!employee) throw notFound('Your employee record could not be found');
+  const rows = await repo.listUpcomingApproved();
+  return rows.map((row) => ({
+    id: row.id,
+    employeeName: row.employee.fullName,
+    type: row.type,
+    status: row.status,
+    startDate: row.startDate.toISOString().slice(0, 10),
+    endDate: row.endDate.toISOString().slice(0, 10),
+    days: row.days,
+  }));
 }

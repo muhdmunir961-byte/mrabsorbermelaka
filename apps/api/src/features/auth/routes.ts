@@ -3,60 +3,115 @@
  * even though route declaration itself awaits nothing.
  */
 /* eslint-disable @typescript-eslint/require-await */
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { MalaysianPhone, PinSetupInput } from '@mr/shared';
+import { PinSetupInput } from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
 import { SESSION_COOKIE, encodeSession, sessionCookieOptions } from '../../auth/session.js';
+import { buildGoogleAuthUrl, exchangeGoogleCode, requireGoogleConfig } from '../../auth/google.js';
+import { env } from '../../env.js';
+import { AppError } from '../../errors.js';
 import { parseInput } from '../../validate.js';
-import { pinState, requestOtp, setClockPin, verifyOtp } from './service.js';
+import { loginWithGoogle, pinState, setClockPin } from './service.js';
 
-const RequestOtpBody = z.object({ phone: MalaysianPhone }).strict();
-const VerifyOtpBody = z
-  .object({ phone: MalaysianPhone, code: z.string().regex(/^\d{6}$/) })
+const STATE_COOKIE = 'mr_oauth_state';
+const STATE_TTL_SECONDS = 10 * 60;
+
+const OAuthState = z
+  .object({
+    state: z.string().min(16),
+    nonce: z.string().min(8),
+  })
   .strict();
 
+const GoogleCallbackQuery = z
+  .object({
+    code: z.string().min(1).optional(),
+    state: z.string().min(1).optional(),
+    error: z.string().optional(),
+  })
+  .passthrough();
+
+function loginRedirect(reply: FastifyReply, error?: string): FastifyReply {
+  const base = env.APP_BASE_URL ?? '/';
+  const url = new URL(base, 'http://local');
+  url.searchParams.set('login', error ?? 'failed');
+  url.searchParams.set('provider', 'google');
+  const target = base.startsWith('http') ? url.toString() : `${url.pathname}${url.search}`;
+  return reply.redirect(target);
+}
+
 export const authRoutes: FastifyPluginAsync = async (app) => {
-  app.post(
-    '/otp/request',
-    { config: { rateLimit: { max: 5, timeWindow: '5 minutes' } } },
-    async (request, reply) => {
-      const { phone } = parseInput(RequestOtpBody, request.body);
-      const issued = await requestOtp(phone);
-      return reply.code(202).send(issued);
+  app.get(
+    '/google/start',
+    { config: { rateLimit: { max: 20, timeWindow: '5 minutes' } } },
+    async (_request, reply) => {
+      requireGoogleConfig();
+      const state = randomBytes(32).toString('base64url');
+      const nonce = randomBytes(16).toString('base64url');
+      reply.setCookie(STATE_COOKIE, JSON.stringify({ state, nonce }), {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: env.NODE_ENV === 'production',
+        path: '/',
+        signed: true,
+        maxAge: STATE_TTL_SECONDS,
+      });
+      return reply.redirect(buildGoogleAuthUrl(state, nonce));
     },
   );
 
-  app.post(
-    '/otp/verify',
-    { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } },
-    async (request, reply) => {
-      const { phone, code } = parseInput(VerifyOtpBody, request.body);
-      const user = await verifyOtp(phone, code);
+  app.get('/google/callback', async (request, reply) => {
+    const query = parseInput(GoogleCallbackQuery, request.query);
+    const rawCookie = request.cookies[STATE_COOKIE];
+    const unsigned = rawCookie ? request.unsignCookie(rawCookie) : null;
+    reply.clearCookie(STATE_COOKIE, { path: '/' });
+
+    if (query.error || !query.code || !query.state) return loginRedirect(reply, 'cancelled');
+    if (!unsigned?.valid) return loginRedirect(reply, 'state');
+
+    let saved: z.infer<typeof OAuthState>;
+    try {
+      saved = OAuthState.parse(JSON.parse(unsigned.value));
+    } catch {
+      return loginRedirect(reply, 'state');
+    }
+    if (saved.state !== query.state) return loginRedirect(reply, 'state');
+
+    try {
+      const identity = await exchangeGoogleCode(query.code);
+      if (!identity.nonce || identity.nonce !== saved.nonce) {
+        return loginRedirect(reply, 'nonce');
+      }
+      const user = await loginWithGoogle(identity);
       const token = encodeSession({
         employeeId: user.employeeId,
         role: user.role,
         fullName: user.fullName,
       });
-      return reply
-        .setCookie(SESSION_COOKIE, token, sessionCookieOptions)
-        .code(200)
-        .send({ employeeId: user.employeeId, role: user.role, fullName: user.fullName });
-    },
-  );
+      reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions);
+      const base = env.APP_BASE_URL ?? '/';
+      return reply.redirect(base);
+    } catch (error) {
+      if (error instanceof AppError) return loginRedirect(reply, 'denied');
+      request.log.error({ err: error }, 'google login callback failed');
+      return loginRedirect(reply, 'failed');
+    }
+  });
 
   app.post('/logout', async (_request, reply) => {
     return reply.clearCookie(SESSION_COOKIE, { path: '/' }).code(204).send();
   });
 
   app.get('/me', async (request) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     return { employeeId: user.employeeId, role: user.role, fullName: user.fullName };
   });
 
   /** Whether a clock-in PIN exists, so the UI can ask for one when it does not. */
   app.get('/pin', async (request) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     return pinState(user);
   });
 
@@ -68,7 +123,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     '/pin',
     { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } },
     async (request, reply) => {
-      const user = currentUser(request);
+      const user = await currentUser(request);
       const input = parseInput(PinSetupInput, request.body);
       await setClockPin(user, input);
       return reply.code(204).send();

@@ -115,3 +115,14 @@ export const BatchApprovalInput = z
   })
   .strict();
 export type BatchApprovalInput = z.infer<typeof BatchApprovalInput>;
+
+export const TeamLeaveItem = z.object({
+  id: z.uuid(),
+  employeeName: z.string(),
+  type: LeaveType,
+  status: RequestStatus,
+  startDate: z.iso.date(),
+  endDate: z.iso.date(),
+  days: z.int().positive(),
+});
+export type TeamLeaveItem = z.infer<typeof TeamLeaveItem>;

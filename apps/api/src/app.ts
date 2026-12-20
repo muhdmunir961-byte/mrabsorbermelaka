@@ -11,15 +11,17 @@ import { AppError } from './errors.js';
 import { prisma } from './db.js';
 import { toErrorDetails } from './validate.js';
 import { analyticsRoutes } from './features/analytics/routes.js';
+import { auditRoutes } from './features/audit/routes.js';
+import { notificationRoutes } from './features/notifications/routes.js';
 import { authRoutes } from './features/auth/routes.js';
 import { documentRoutes } from './features/documents/routes.js';
 import { faceRoutes } from './features/face/routes.js';
 import { attendanceRoutes } from './features/attendance/routes.js';
 import { employeeRoutes } from './features/employees/routes.js';
+import { exportRoutes } from './features/exports/routes.js';
 import { jobRoutes } from './features/jobs/routes.js';
 import { leaveRoutes } from './features/leave/routes.js';
 import { payrollRoutes } from './features/payroll/routes.js';
-import { telegramRoutes } from './features/telegram/routes.js';
 
 function errorBody(
   code: ApiErrorBody['error']['code'],
@@ -40,7 +42,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     // Pages worker). Without this, request.ip is the proxy's address and every
     // user shares one rate-limit bucket, so one person's OTP requests would lock
     // out everyone else.
-    trustProxy: true,
+    trustProxy: env.TRUST_PROXY,
     // Cookies and auth headers are the only trust inputs; keep the body limit small.
     bodyLimit: 256 * 1024,
   });
@@ -68,10 +70,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     // Cloudflare does not send X-Forwarded-For to the origin, so req.ip is the
     // edge address and changes between requests — every request landed in its own
     // bucket and the limit never applied. CF-Connecting-IP is the real client.
-    keyGenerator: (request) => {
-      const clientIp = request.headers['cf-connecting-ip'];
-      return typeof clientIp === 'string' && clientIp !== '' ? clientIp : request.ip;
-    },
+    keyGenerator: (request) => request.ip,
   });
 
   // Documents arrive as a raw buffer, so only this route needs a larger limit and
@@ -97,6 +96,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     } catch {
       return reply.code(503).send({ status: 'unavailable', database: 'unreachable' });
     }
+  });
+
+  // API responses carry PII and session state; never let a browser or proxy cache them.
+  app.addHook('onSend', async (request, reply, payload) => {
+    reply.header('cache-control', 'no-store');
+    reply.header('x-correlation-id', String(request.id));
+    return payload;
   });
 
   app.setNotFoundHandler((request, reply) =>
@@ -141,12 +147,14 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(attendanceRoutes, { prefix: '/attendance' });
       await scope.register(jobRoutes, { prefix: '/jobs' });
       await scope.register(employeeRoutes, { prefix: '/employees' });
+      await scope.register(exportRoutes, { prefix: '/exports' });
       await scope.register(leaveRoutes, { prefix: '/leave' });
       await scope.register(payrollRoutes, { prefix: '/payroll' });
-      await scope.register(telegramRoutes, { prefix: '/telegram' });
       await scope.register(analyticsRoutes, { prefix: '/analytics' });
       await scope.register(documentRoutes, { prefix: '/documents' });
       await scope.register(faceRoutes, { prefix: '/face' });
+      await scope.register(notificationRoutes);
+      await scope.register(auditRoutes, { prefix: '/audit' });
     },
     { prefix: '/api/v1' },
   );

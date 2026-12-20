@@ -19,7 +19,7 @@ COPY apps/api apps/api
 # A DATABASE_URL is supplied for the generation step only; `generate` reads the
 # schema, not the database, but the Prisma config validates the variable exists.
 RUN npm run build --workspace @mr/shared \
- && DATABASE_URL="postgresql://build:build@localhost:5432/build" \
+ && DATABASE_URL="file:./prisma/dev.db" \
     npx prisma generate --schema apps/api/prisma/schema.prisma \
  && npm run build --workspace @mr/api
 
@@ -41,7 +41,7 @@ ENV API_PORT=4000
 
 # Chromium is intentionally not installed in this constrained runtime image.
 # Face matching remains lazy and unavailable until a browser is provisioned;
-# the API and Telegram webhook do not depend on it at startup.
+# the API does not depend on it at startup.
 
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./

@@ -14,16 +14,7 @@ export interface EmployeeWithBranch {
   geofenceRadiusM: number;
 }
 
-/** Date-only key in the workshop's timezone (Asia/Kuala_Lumpur). */
-export function workDateFor(instant: Date): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kuala_Lumpur',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(instant);
-  return new Date(`${parts}T00:00:00.000Z`);
-}
+export { workDateFor } from '../../time.js';
 
 export const attendanceRepository = {
   async findEmployee(employeeId: string): Promise<EmployeeWithBranch | null> {
@@ -63,11 +54,18 @@ export const attendanceRepository = {
     workDate: Date;
     state: AttendanceState;
     method: 'FACE' | 'PIN' | 'MANUAL';
-    clockInAt: Date;
+    clockInAt: Date | null;
     geofenceDistanceM: number | null;
     lateMinutes: number;
   }) {
     return prisma.attendanceRecord.create({ data });
+  },
+
+  upsertManual(id: string, state: string) {
+    return prisma.attendanceRecord.update({
+      where: { id },
+      data: { state, method: 'MANUAL' },
+    });
   },
 
   close(recordId: string, clockOutAt: Date) {

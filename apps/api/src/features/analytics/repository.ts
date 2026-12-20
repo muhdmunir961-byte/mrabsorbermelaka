@@ -1,12 +1,14 @@
+import { BranchCode } from '@mr/shared';
+import { klMonthStart, workDateFor } from '../../time.js';
 import { prisma } from '../../db.js';
 
-/** Start of a UTC day, 0..6 days back from `now`. */
+/** Start of a Kuala Lumpur business day, `daysAgo` days back from `now`. */
 function startOfUtcDay(now: Date, daysAgo = 0): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysAgo));
+  return new Date(workDateFor(now).getTime() - daysAgo * 86_400_000);
 }
 
 function startOfUtcMonth(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  return klMonthStart(now);
 }
 
 export const dashboardRepository = {
@@ -38,7 +40,7 @@ export const dashboardRepository = {
   },
 
   async attendanceToday(now: Date) {
-    const workDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const workDate = workDateFor(now);
     const [headcount, grouped] = await Promise.all([
       prisma.employee.count({ where: { status: 'ACTIVE' } }),
       prisma.attendanceRecord.groupBy({
@@ -60,7 +62,7 @@ export const dashboardRepository = {
 
   /** Per-branch snapshot for today: headcount, attendance and revenue. */
   async branchSnapshots(now: Date) {
-    const workDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const workDate = workDateFor(now);
     const branches = await prisma.branch.findMany({ orderBy: { code: 'asc' } });
     const dayStart = startOfUtcDay(now);
 
@@ -81,7 +83,7 @@ export const dashboardRepository = {
 
         const byState = new Map(records.map((row) => [row.state, row._count._all]));
         return {
-          branchCode: branch.code,
+          branchCode: BranchCode.parse(branch.code),
           branchName: branch.name,
           revenueTodaySen: revenue._sum.commissionSen ?? 0,
           present: (byState.get('PRESENT') ?? 0) + (byState.get('LATE') ?? 0),

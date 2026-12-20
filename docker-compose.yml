@@ -19,22 +19,24 @@ services:
       NODE_ENV: production
       API_HOST: 0.0.0.0
       API_PORT: 4000
-      # Required: no default exists, and startup refuses without them.
+      # Required: startup refuses without them.
       # These values are validated by the API at runtime. Do not use the
       # `${VAR:?message}` form here because Coolify builds the image before it
       # injects runtime environment variables.
-      DATABASE_URL: ${DATABASE_URL:-}
+      TURSO_DATABASE_URL: ${TURSO_DATABASE_URL:-file:/data/app.db}
+      TURSO_SYNC_URL: ${TURSO_SYNC_URL:-}
+      TURSO_AUTH_TOKEN: ${TURSO_AUTH_TOKEN:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
       FIELD_INDEX_KEY: ${FIELD_INDEX_KEY:-}
-      # Optional; the application has sensible defaults.
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
       UPLOAD_DIR: /data/uploads
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
-      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
-      TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
-      TELEGRAM_APPROVAL_CHAT_ID: ${TELEGRAM_APPROVAL_CHAT_ID:-}
     volumes:
       - api-uploads:/data
     expose:

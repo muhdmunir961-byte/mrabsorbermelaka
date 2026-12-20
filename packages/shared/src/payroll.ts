@@ -78,3 +78,22 @@ export const PayrollRunDetail = PayrollRun.extend({
   lines: z.array(PayrollLine),
 });
 export type PayrollRunDetail = z.infer<typeof PayrollRunDetail>;
+
+export const Payslip = z.object({
+  runId: z.uuid(),
+  periodYear: z.int().min(2000).max(2100),
+  periodMonth: z.int().min(1).max(12),
+  status: PayrollStatus,
+  employeeId: z.uuid(),
+  fullName: z.string(),
+  roleLabel: z.string(),
+  baseSalarySen: Sen,
+  overtimeHours: OvertimeHours,
+  commissionSen: Sen,
+  deductionsSen: Sen,
+  netPaySen: Sen,
+});
+export type Payslip = z.infer<typeof Payslip>;
+
+export const PayslipList = z.object({ items: z.array(Payslip) });
+export type PayslipList = z.infer<typeof PayslipList>;

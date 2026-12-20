@@ -12,12 +12,12 @@ import { buildAnalytics, buildDashboard } from './service.js';
 export const analyticsRoutes: FastifyPluginAsync = async (app) => {
   // Executive figures are for the owner and the HR manager, not for the floor.
   app.get('/dashboard', async (request) => {
-    requireRole(request, ADMIN_ROLES);
+    await requireRole(request, ADMIN_ROLES);
     return buildDashboard();
   });
 
   app.get('/report', async (request) => {
-    requireRole(request, ADMIN_ROLES);
+    await requireRole(request, ADMIN_ROLES);
     const { year } = parseInput(AnalyticsQuery, request.query);
     return buildAnalytics(year ?? new Date().getUTCFullYear());
   });

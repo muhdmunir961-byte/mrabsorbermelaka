@@ -34,7 +34,6 @@ var/uploads/
 .neon-api-key
 .coolify-token
 .coolify-generated-secrets
-.env.telegram.local
 
 # Wrangler (Cloudflare) local state and cache
 .wrangler/

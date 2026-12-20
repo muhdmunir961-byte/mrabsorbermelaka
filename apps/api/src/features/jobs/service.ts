@@ -1,8 +1,9 @@
-import { type JobCard, type JobTransitionInput, type JobBoard } from '@mr/shared';
+import { JobStatus } from '@mr/shared';
+import type { JobCard, JobTransitionInput, JobBoard } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound } from '../../errors.js';
 import { jobRepository as repo, type JobRow } from './repository.js';
-import { notifyMonitoringGroup } from '../telegram/service.js';
+import { recordAudit } from '../audit/service.js';
 
 /** Which status changes are legal. Anything else is a bug, not a request. */
 const ALLOWED_TRANSITIONS: Record<string, readonly string[]> = {
@@ -21,18 +22,18 @@ function toCard(row: JobRow): JobCard {
     serviceName: row.serviceType.name,
     estimatedMinutes: row.estimatedMinutes,
     commissionSen: row.commissionSen,
-    status: row.status,
+    status: JobStatus.parse(row.status),
     progressPct: row.progressPct,
     assigneeId: row.assigneeId,
     startedAt: row.startedAt ? row.startedAt.toISOString() : null,
   };
 }
 
-export async function getBoard(branchId?: string): Promise<JobBoard> {
+export async function getBoard(branchCode?: string): Promise<JobBoard> {
   const [assigned, inProgress, completed] = await Promise.all([
-    repo.listByStatus(['ASSIGNED'], branchId),
-    repo.listByStatus(['IN_PROGRESS', 'BLOCKED'], branchId),
-    repo.listByStatus(['COMPLETED'], branchId),
+    repo.listByStatus(['ASSIGNED'], branchCode),
+    repo.listByStatus(['IN_PROGRESS', 'BLOCKED'], branchCode),
+    repo.listByStatus(['COMPLETED'], branchCode),
   ]);
 
   return {
@@ -52,9 +53,12 @@ export async function transitionJob(user: SessionUser, jobId: string, input: Job
   }
 
   // A mechanic may only move their own work; foremen and above may move any.
-  const isOwnerOrForeman = user.role === 'FOREMAN' || user.role === 'OWNER';
-  if (!isOwnerOrForeman && job.assigneeId !== user.employeeId) {
+  const isManager = user.role === 'FOREMAN' || user.role === 'ADMIN_HR' || user.role === 'OWNER';
+  if (!isManager && job.assigneeId !== user.employeeId) {
     throw forbidden('That job is assigned to another mechanic');
+  }
+  if (input.status === 'COMPLETED' && !isManager) {
+    throw forbidden('Only a foreman, HR or owner can complete a job');
   }
 
   const now = new Date();
@@ -67,11 +71,14 @@ export async function transitionJob(user: SessionUser, jobId: string, input: Job
       : {}),
   });
 
-  const card = toCard(updated);
-  void notifyMonitoringGroup(
-    `Kerja ${input.status === 'COMPLETED' ? 'selesai' : 'dikemas kini'}\nKenderaan: ${card.plateNumber}\nServis: ${card.serviceName}\nStatus: ${card.status}`,
-  );
-  return card;
+  await recordAudit({
+    actor: user,
+    action: 'JOB_TRANSITION',
+    entityType: 'Job',
+    entityId: jobId,
+    metadata: { from: job.status, to: input.status },
+  });
+  return toCard(updated);
 }
 
 export async function commissionToday(user: SessionUser, now = new Date()): Promise<number> {

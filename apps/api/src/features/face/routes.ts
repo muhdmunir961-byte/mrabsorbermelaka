@@ -10,16 +10,16 @@ import { EnrollInput, VerifyInput, enroll, status, unenroll, verify } from './se
 
 export const faceRoutes: FastifyPluginAsync = async (app) => {
   app.get('/status', async (request) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     return status(user);
   });
 
   // Matching is CPU-heavy, so both write paths are rate limited per route.
   app.post(
     '/enroll',
-    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    { bodyLimit: 4_500_000, config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
     async (request) => {
-      const user = currentUser(request);
+      const user = await currentUser(request);
       const input = parseInput(EnrollInput, request.body);
       return enroll(user, input);
     },
@@ -27,16 +27,16 @@ export const faceRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/verify',
-    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    { bodyLimit: 4_500_000, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request) => {
-      const user = currentUser(request);
+      const user = await currentUser(request);
       const input = parseInput(VerifyInput, request.body);
       return verify(user, input);
     },
   );
 
   app.delete('/', async (request) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     return unenroll(user);
   });
 };

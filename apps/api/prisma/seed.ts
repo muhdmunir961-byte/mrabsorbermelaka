@@ -2,8 +2,15 @@ import { prisma } from '../src/db.js';
 import { hashPin } from '../src/auth/pin.js';
 import { blindIndex, encryptField, encryptSen } from '../src/crypto/field.js';
 
-/** Every demo employee uses this PIN for the clock-in fallback. Never use in production. */
-const DEMO_PIN = '123456';
+/**
+ * Demo seed only. Refuses to run when NODE_ENV=production; use env SEED_PIN to
+ * override the development-only PIN.
+ */
+const DEMO_PIN = process.env.SEED_PIN ?? '246810';
+
+if (process.env.NODE_ENV === 'production') {
+  throw new Error('Refusing to run demo seed in production');
+}
 
 /**
  * Demo data for local development. Safe to re-run: people, branches, services
@@ -14,15 +21,15 @@ const BRANCHES = [
   {
     code: 'MELAKA_UTAMA' as const,
     name: 'Melaka Utama',
-    latitude: '2.189600',
-    longitude: '102.250100',
+    latitude: 2.1896,
+    longitude: 102.2501,
     geofenceRadiusM: 150,
   },
   {
     code: 'AYER_KEROH' as const,
     name: 'Melaka Ayer Keroh',
-    latitude: '2.275800',
-    longitude: '102.293400',
+    latitude: 2.2758,
+    longitude: 102.2934,
     geofenceRadiusM: 150,
   },
 ];

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
-import { LeaveRequest as LeaveRequestSchema, LeaveSubmission, countLeaveDays } from '@mr/shared';
+import {
+  LeaveRequest as LeaveRequestSchema,
+  LeaveSubmission,
+  TeamLeaveItem,
+  countLeaveDays,
+} from '@mr/shared';
 import type { LeaveRequest } from '@mr/shared';
 import { ApiError, api } from '../lib/api';
 
@@ -43,14 +48,17 @@ export function LeavePage() {
   const [error, setError] = useState<string | null>(null);
   const [okMessage, setOkMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [team, setTeam] = useState<z.infer<typeof TeamLeaveItem>[]>([]);
 
   const load = useCallback(async () => {
-    const [nextBalance, requests] = await Promise.all([
+    const [nextBalance, requests, calendar] = await Promise.all([
       api('/leave/balance', BalanceSchema),
       api('/leave/requests', MyRequestsSchema),
+      api('/leave/calendar', z.object({ items: z.array(TeamLeaveItem) })),
     ]);
     setBalance(nextBalance);
     setMine(requests);
+    setTeam(calendar.items);
   }, []);
 
   useEffect(() => {
@@ -228,6 +236,35 @@ export function LeavePage() {
           {error}
         </p>
       </form>
+
+      <section
+        aria-labelledby="team-calendar-heading"
+        className="rounded-panel border border-border bg-surface p-5"
+      >
+        <h2
+          id="team-calendar-heading"
+          className="text-sm font-semibold uppercase tracking-wide text-ink-muted"
+        >
+          Kalendar cuti pasukan
+        </h2>
+        {team.length === 0 ? (
+          <p className="mt-2 text-sm text-ink-muted">Tiada cuti diluluskan akan datang.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {team.map((item) => (
+              <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2">
+                <span>
+                  <span className="font-medium">{item.employeeName}</span> ·{' '}
+                  {LEAVE_LABEL[item.type] ?? item.type}
+                </span>
+                <span className="tabular text-xs text-ink-muted">
+                  {item.startDate} → {item.endDate} ({item.days}h)
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section aria-labelledby="my-requests-heading">
         <h2 id="my-requests-heading" className="text-lg font-bold">

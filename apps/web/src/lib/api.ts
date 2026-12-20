@@ -15,18 +15,41 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly details: { path: string; message: string }[];
+  readonly correlationId: string | null;
 
   constructor(
     code: string,
     message: string,
     status: number,
     details: { path: string; message: string }[],
+    correlationId: string | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
     this.details = details;
+    this.correlationId = correlationId;
+  }
+}
+
+function notifyUnauthorized(path: string): void {
+  if (path === '/auth/me') return;
+  window.dispatchEvent(new CustomEvent('mr:unauthorized'));
+}
+
+async function fetchWithTimeout(input: string, init: RequestInit, timeoutMs: number) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const external = init.signal;
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -39,14 +62,31 @@ export async function api<T>(
   schema: z.ZodType<T>,
   init: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(apiUrl(path), {
-    credentials: 'include',
-    ...init,
-    headers: {
-      ...(init.body ? { 'content-type': 'application/json' } : {}),
-      ...init.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      apiUrl(path),
+      {
+        credentials: 'include',
+        ...init,
+        headers: {
+          ...(init.body ? { 'content-type': 'application/json' } : {}),
+          ...init.headers,
+        },
+      },
+      25_000,
+    );
+  } catch (error) {
+    const aborted = error instanceof DOMException && error.name === 'AbortError';
+    throw new ApiError(
+      aborted ? 'TIMEOUT' : 'NETWORK',
+      aborted
+        ? 'Pelayan mengambil masa terlalu lama. Sila cuba lagi.'
+        : 'Rangkaian tidak dapat dihubungi. Semak sambungan anda.',
+      0,
+      [],
+    );
+  }
 
   if (response.status === 204) {
     return schema.parse(undefined);
@@ -55,6 +95,7 @@ export async function api<T>(
   const payload: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 401) notifyUnauthorized(path);
     const parsed = ErrorEnvelope.safeParse(payload);
     if (parsed.success) {
       throw new ApiError(
@@ -62,6 +103,7 @@ export async function api<T>(
         parsed.data.error.message,
         response.status,
         parsed.data.error.details ?? [],
+        parsed.data.error.correlationId,
       );
     }
     throw new ApiError('INTERNAL', 'The server did not answer as expected', response.status, []);
@@ -80,27 +122,38 @@ export async function apiUpload<T>(
   kind: 'MC' | 'LEAVE_SUPPORT' | 'IDENTITY' | 'OTHER',
   schema?: z.ZodType<T>,
 ): Promise<T> {
-  const response = await fetch(apiUrl(path), {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'content-type': file.type,
-      'x-document-kind': kind,
-      'x-document-type': file.type,
-      'x-document-size': String(file.size),
-    },
-    body: file,
-  });
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      apiUrl(path),
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'content-type': file.type,
+          'x-document-kind': kind,
+          'x-document-type': file.type,
+          'x-document-size': String(file.size),
+        },
+        body: file,
+      },
+      60_000,
+    );
+  } catch {
+    throw new ApiError('NETWORK', 'Muat naik gagal kerana masalah rangkaian.', 0, []);
+  }
 
   const payload: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 401) notifyUnauthorized(path);
     const parsed = ErrorEnvelope.safeParse(payload);
     throw new ApiError(
       parsed.success ? parsed.data.error.code : 'INTERNAL',
       parsed.success ? parsed.data.error.message : 'Muat naik gagal',
       response.status,
       parsed.success ? (parsed.data.error.details ?? []) : [],
+      parsed.success ? parsed.data.error.correlationId : null,
     );
   }
 

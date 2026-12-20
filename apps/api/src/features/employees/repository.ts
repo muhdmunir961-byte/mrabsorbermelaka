@@ -121,7 +121,7 @@ export const employeeRepository = {
     return prisma.employee.findUnique({ where: { id }, select: { status: true, role: true } });
   },
 
-  /** Used by the Telegram admin commands, which identify people by phone. */
+  /** Used by admin lookups and the bot-free onboarding scripts. */
   findByPhone(phone: string) {
     return prisma.employee.findUnique({
       where: { phone },
@@ -131,16 +131,7 @@ export const employeeRepository = {
         phone: true,
         role: true,
         status: true,
-        telegramUserId: true,
       },
-    });
-  },
-
-  /** Identifies the person behind a Telegram chat, for admin commands. */
-  findByTelegramId(telegramUserId: string) {
-    return prisma.employee.findUnique({
-      where: { telegramUserId },
-      select: { id: true, fullName: true, role: true, status: true },
     });
   },
 
@@ -149,6 +140,19 @@ export const employeeRepository = {
       where: { id },
       data: { fullName },
       select: { id: true, fullName: true },
+    });
+  },
+
+  findByEmail(email: string) {
+    return prisma.employee.findUnique({ where: { email }, select: { id: true, email: true } });
+  },
+
+  updateEmail(id: string, email: string) {
+    return prisma.employee.update({
+      where: { id },
+      // Changing the registered email requires re-binding the Google identity.
+      data: { email, googleSub: null },
+      select: { id: true, email: true },
     });
   },
 
@@ -171,6 +175,7 @@ export const employeeRepository = {
   create(data: {
     fullName: string;
     phone: string;
+    email: string | null;
     role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER';
     branchId: string;
     joinedOn: Date;
@@ -185,7 +190,11 @@ export const employeeRepository = {
   }) {
     return prisma.employee.create({
       data: { ...data, status: 'ACTIVE', leaveEntitlementDays: 21 },
-      select: { id: true, fullName: true, phone: true, role: true },
+      select: { id: true, fullName: true, phone: true, email: true, role: true },
     });
+  },
+
+  updateProfile(id: string, data: Record<string, unknown>) {
+    return prisma.employee.update({ where: { id }, data, select: { id: true } });
   },
 };

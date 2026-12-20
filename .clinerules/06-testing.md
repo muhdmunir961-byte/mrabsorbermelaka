@@ -47,7 +47,7 @@ fonts were extracted into `~/.local/share/fonts`. If text disappears again, chec
 fonts before suspecting CSS.
 
 The suite drives the real stack: Playwright starts the API and the Vite dev server
-and needs PostgreSQL reachable through `DATABASE_URL` (see `apps/api/.env`).
+and uses Turso/libSQL configured with `TURSO_DATABASE_URL` (and `TURSO_AUTH_TOKEN` for remote).
 
 ## Writing tests
 

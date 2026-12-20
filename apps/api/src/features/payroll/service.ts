@@ -1,9 +1,11 @@
-import { computeNetPay } from '@mr/shared';
+import { PayrollStatus, computeNetPay } from '@mr/shared';
 import type { PayrollLine, PayrollLineInput, PayrollPreview, PayrollRunDetail } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { decryptSen } from '../../crypto/field.js';
 import { conflict, forbidden, notFound } from '../../errors.js';
 import { payrollRepository as repo } from './repository.js';
+import { recordAudit } from '../audit/service.js';
+import { notifyEmployees } from '../notifications/service.js';
 
 const ROLE_LABEL: Record<string, string> = {
   STAFF: 'Mekanik',
@@ -118,7 +120,7 @@ function toRunDetail(run: RunRow): PayrollRunDetail {
     id: run.id,
     periodYear: run.periodYear,
     periodMonth: run.periodMonth,
-    status: run.status,
+    status: PayrollStatus.parse(run.status),
     ...totalsOf(lines),
     lines,
   };
@@ -203,5 +205,55 @@ export async function approveRun(user: SessionUser, id: string): Promise<Payroll
     throw conflict('Only a submitted run can be approved');
   }
 
-  return toRunDetail(await repo.setStatus(id, 'APPROVED', user.employeeId));
+  const approved = toRunDetail(await repo.setStatus(id, 'APPROVED', user.employeeId));
+  await recordAudit({
+    actor: user,
+    action: 'PAYROLL_APPROVED',
+    entityType: 'PayrollRun',
+    entityId: id,
+    metadata: { periodYear: approved.periodYear, periodMonth: approved.periodMonth },
+  });
+  return approved;
+}
+
+export async function myPayslips(user: SessionUser) {
+  const rows = await repo.listLinesForEmployee(user.employeeId);
+  return rows.map((row) => ({
+    runId: row.runId,
+    periodYear: row.run.periodYear,
+    periodMonth: row.run.periodMonth,
+    status: PayrollStatus.parse(row.run.status),
+    employeeId: row.employeeId,
+    fullName: row.employee.fullName,
+    roleLabel: ROLE_LABEL[row.employee.role] ?? row.employee.role,
+    baseSalarySen: row.baseSalarySen,
+    overtimeHours: Number(row.overtimeHours),
+    commissionSen: row.commissionSen,
+    deductionsSen: row.deductionsSen,
+    netPaySen: row.netPaySen,
+  }));
+}
+
+export async function markRunPaid(user: SessionUser, id: string): Promise<PayrollRunDetail> {
+  if (user.role !== 'OWNER') throw forbidden('Only the owner can mark payroll as paid');
+  const run = await repo.findRunById(id);
+  if (!run) throw notFound('That payroll run does not exist');
+  if (run.status !== 'APPROVED') throw conflict('Only an approved run can be marked paid');
+  const paid = toRunDetail(await repo.setStatus(id, 'PAID'));
+  await recordAudit({
+    actor: user,
+    action: 'PAYROLL_PAID',
+    entityType: 'PayrollRun',
+    entityId: id,
+    metadata: { periodYear: paid.periodYear, periodMonth: paid.periodMonth },
+  });
+  await notifyEmployees(
+    paid.lines.map((line) => line.employeeId),
+    {
+      kind: 'PAYROLL_PAID',
+      title: 'Gaji telah dibayar',
+      body: `Slip gaji ${paid.periodMonth}/${paid.periodYear} kini tersedia.`,
+    },
+  );
+  return paid;
 }

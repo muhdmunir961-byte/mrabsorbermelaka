@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { z } from 'zod';
 import { Role } from '@mr/shared';
-import { ApiError, api } from './api';
+import { api } from './api';
 
 const SessionUserSchema = z.object({
   employeeId: z.uuid(),
@@ -27,6 +27,7 @@ interface SessionValue {
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
+const LOGOUT_KEY = 'mr:logout-at';
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -38,9 +39,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .then((me) => {
         if (active) setUser(me);
       })
-      .catch((error: unknown) => {
-        if (error instanceof ApiError && error.status === 401) return;
-        // A network failure leaves the user signed out rather than pretending.
+      .catch(() => {
+        // Any failure leaves the user signed out rather than pretending.
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -50,11 +50,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    function onUnauthorized() {
+      setUser(null);
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key === LOGOUT_KEY && event.newValue) setUser(null);
+    }
+    window.addEventListener('mr:unauthorized', onUnauthorized);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('mr:unauthorized', onUnauthorized);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
   const signIn = useCallback((next: SessionUser) => setUser(next), []);
 
   const signOut = useCallback(async () => {
     await api('/auth/logout', z.void(), { method: 'POST' }).catch(() => undefined);
     setUser(null);
+    try {
+      window.localStorage.setItem(LOGOUT_KEY, String(Date.now()));
+    } catch {
+      // Ignore storage failures (private mode / disabled storage).
+    }
   }, []);
 
   const value = useMemo<SessionValue>(

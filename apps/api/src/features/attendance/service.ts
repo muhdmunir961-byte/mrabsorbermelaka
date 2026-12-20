@@ -1,9 +1,9 @@
-import type { ClockInInput } from '@mr/shared';
+import type { AttendanceState, ClockInInput } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound, unauthenticated, validationFailed } from '../../errors.js';
 import { verifyPin } from '../../auth/pin.js';
 import { attendanceRepository as repo, workDateFor } from './repository.js';
-import { notifyMonitoringGroup } from '../telegram/service.js';
+import { recordAudit } from '../audit/service.js';
 
 /** The workshop opens at 09:00 in Melaka; anything after that is late. */
 const SHIFT_START_MINUTES = 9 * 60;
@@ -93,7 +93,13 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
     geofenceDistanceM: distance,
     lateMinutes,
   });
-  void notifyMonitoringGroup(`Clock-in: ${employee.branchName} · ${employee.id} · ${record.state}`);
+  await recordAudit({
+    actor: user,
+    action: 'CLOCK_IN',
+    entityType: 'AttendanceRecord',
+    entityId: record.id,
+    metadata: { state: record.state, method: record.method, lateMinutes },
+  });
   return record;
 }
 
@@ -102,7 +108,12 @@ export async function clockOut(user: SessionUser, now = new Date()) {
   const open = await repo.openForDate(user.employeeId, workDate);
   if (!open) throw notFound('There is no open attendance record for today');
   const record = await repo.close(open.id, now);
-  void notifyMonitoringGroup(`Clock-out: employee ${user.employeeId}`);
+  await recordAudit({
+    actor: user,
+    action: 'CLOCK_OUT',
+    entityType: 'AttendanceRecord',
+    entityId: record.id,
+  });
   return record;
 }
 
@@ -140,4 +151,41 @@ export async function myClockContext(user: SessionUser) {
     geofenceRadiusM: employee.geofenceRadiusM,
     shiftStartLabel: '09:00',
   };
+}
+
+export async function recordManualAttendance(
+  actor: SessionUser,
+  input: { employeeId: string; date: string; state: AttendanceState; note: string },
+) {
+  if (actor.role !== 'FOREMAN' && actor.role !== 'ADMIN_HR' && actor.role !== 'OWNER') {
+    throw forbidden('Manual attendance must be recorded by a foreman or above');
+  }
+  const employee = await repo.findEmployee(input.employeeId);
+  if (!employee) throw notFound('Employee not found');
+  const workDate = new Date(`${input.date}T00:00:00.000Z`);
+  const existing = await repo.findForDate(input.employeeId, workDate);
+  const record = existing
+    ? await repo.upsertManual(existing.id, input.state)
+    : await repo.create({
+        employeeId: input.employeeId,
+        workDate,
+        state: input.state,
+        method: 'MANUAL',
+        clockInAt: null,
+        geofenceDistanceM: null,
+        lateMinutes: 0,
+      });
+  await recordAudit({
+    actor,
+    action: 'ATTENDANCE_MANUAL',
+    entityType: 'AttendanceRecord',
+    entityId: record.id,
+    metadata: {
+      employeeId: input.employeeId,
+      date: input.date,
+      state: input.state,
+      note: input.note,
+    },
+  });
+  return record;
 }

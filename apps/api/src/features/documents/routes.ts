@@ -30,7 +30,7 @@ export const documentRoutes: FastifyPluginAsync = async (app) => {
     '/upload',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const user = currentUser(request);
+      const user = await currentUser(request);
       const headers = parseInput(UploadHeaders, request.headers);
       const metadata = parseInput(UploadMetadata, {
         kind: headers['x-document-kind'],
@@ -44,12 +44,12 @@ export const documentRoutes: FastifyPluginAsync = async (app) => {
   );
 
   app.get('/', async (request) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     return listMine(user);
   });
 
   app.get('/:documentId', async (request, reply) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     const { documentId } = parseInput(DocumentIdParams, request.params);
     const file = await readDocument(user, documentId);
 
@@ -67,7 +67,7 @@ export const documentRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete('/:documentId', async (request, reply) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     const { documentId } = parseInput(DocumentIdParams, request.params);
     await removeDocument(user, documentId);
     return reply.code(204).send();

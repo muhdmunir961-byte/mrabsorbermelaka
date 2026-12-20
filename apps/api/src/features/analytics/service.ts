@@ -1,3 +1,5 @@
+import { BranchCode } from '@mr/shared';
+import { addDays, workDateFor } from '../../time.js';
 import type {
   AnalyticsReport,
   DashboardSummary,
@@ -38,11 +40,11 @@ function emptyYear(year: number): MonthlyPoint[] {
 }
 
 export async function buildDashboard(now = new Date()): Promise<DashboardSummary> {
-  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayStart = workDateFor(now);
 
   const [revenueTodaySen, monthRevenueSen, pendingApprovals, counts, attendance, branches, longMc] =
     await Promise.all([
-      dashboardRepo.revenueBetween(dayStart, new Date(dayStart.getTime() + 86_400_000)),
+      dashboardRepo.revenueBetween(dayStart, addDays(dayStart, 1)),
       dashboardRepo.monthRevenue(now),
       dashboardRepo.pendingApprovals(),
       dashboardRepo.jobCountsByStatus(now),
@@ -140,7 +142,7 @@ export async function buildAnalytics(year: number): Promise<AnalyticsReport> {
             employeeId: job.assignee.id,
             fullName: job.assignee.fullName,
             roleLabel: ROLE_LABEL[job.assignee.role] ?? job.assignee.role,
-            branchCode: job.assignee.branch.code,
+            branchCode: BranchCode.parse(job.assignee.branch.code),
             commissionSen: job.commissionSen,
             jobsCompleted: 1,
           },

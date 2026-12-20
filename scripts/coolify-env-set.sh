@@ -26,23 +26,8 @@ read_env_value() {
 }
 
 if [[ ! -f "$ROOT_DIR/.env.local" ]]; then
-  printf 'Missing %s. Run the Neon deploy script first.\n' "$ROOT_DIR/.env.local" >&2
+  printf 'Missing %s. Create it with the Turso and Google values first.\n' "$ROOT_DIR/.env.local" >&2
   exit 1
-fi
-
-DATABASE_URL="$(read_env_value DATABASE_URL)"
-if [[ -z "$DATABASE_URL" ]]; then
-  printf 'DATABASE_URL is missing from .env.local.\n' >&2
-  exit 1
-fi
-# dotenv files commonly wrap connection strings in quotes. Coolify must receive
-# the URL value without those quote characters, otherwise the runtime parser
-# treats the entire quoted string as an invalid connection string.
-if [[ "$DATABASE_URL" == '"'*'"' ]]; then
-  DATABASE_URL="${DATABASE_URL:1:${#DATABASE_URL}-2}"
-fi
-if [[ "$DATABASE_URL" == "'"*"'" ]]; then
-  DATABASE_URL="${DATABASE_URL:1:${#DATABASE_URL}-2}"
 fi
 
 SECRET_FILE="$ROOT_DIR/.coolify-generated-secrets"
@@ -84,7 +69,9 @@ post_env() {
     >/dev/null
 }
 
-post_env DATABASE_URL "$DATABASE_URL"
+post_env TURSO_DATABASE_URL "$(read_env_value TURSO_DATABASE_URL)"
+post_env TURSO_SYNC_URL "$(read_env_value TURSO_SYNC_URL)"
+post_env TURSO_AUTH_TOKEN "$(read_env_value TURSO_AUTH_TOKEN)"
 post_env SESSION_SECRET "$(read_secret SESSION_SECRET)"
 post_env FIELD_ENCRYPTION_KEY "$(read_secret FIELD_ENCRYPTION_KEY)"
 post_env FIELD_INDEX_KEY "$(read_secret FIELD_INDEX_KEY)"
@@ -93,16 +80,12 @@ post_env NODE_ENV production
 post_env API_HOST 0.0.0.0
 post_env API_PORT 4000
 post_env UPLOAD_DIR /data/uploads
-post_env OTP_EXPOSE_DEV_CODE false
-if [[ -n "${TELEGRAM_BOT_TOKEN:-}" ]]; then post_env TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN"; fi
-if [[ -n "${TELEGRAM_BOT_USERNAME:-}" ]]; then post_env TELEGRAM_BOT_USERNAME "$TELEGRAM_BOT_USERNAME"; fi
-if [[ -n "${TELEGRAM_WEBHOOK_SECRET:-}" ]]; then post_env TELEGRAM_WEBHOOK_SECRET "$TELEGRAM_WEBHOOK_SECRET"; fi
-if [[ -n "${TELEGRAM_WEBHOOK_URL:-}" ]]; then post_env TELEGRAM_WEBHOOK_URL "$TELEGRAM_WEBHOOK_URL"; fi
-if [[ -n "${TELEGRAM_APPROVAL_CHAT_ID:-}" ]]; then post_env TELEGRAM_APPROVAL_CHAT_ID "$TELEGRAM_APPROVAL_CHAT_ID"; fi
-# Telegram user ids allowed to approve a sign-in from the group chat. The group is
-# joined by invitation link, so membership alone must not grant approval rights.
-if [[ -n "${TELEGRAM_APPROVER_IDS:-}" ]]; then post_env TELEGRAM_APPROVER_IDS "$TELEGRAM_APPROVER_IDS"; fi
+post_env TRUST_PROXY true
+for key in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URI GOOGLE_ALLOWED_DOMAINS APP_BASE_URL; do
+  value="$(read_env_value "$key")"
+  if [[ -n "$value" ]]; then post_env "$key" "$value"; fi
+done
 
-unset COOLIFY_TOKEN DATABASE_URL
+unset COOLIFY_TOKEN TURSO_AUTH_TOKEN
 printf 'Coolify environment variables sent for application %s.\n' "$APPLICATION_UUID"
 printf 'Redeploy the application in Coolify after this script completes.\n'

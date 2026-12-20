@@ -4,6 +4,7 @@ import { EmployeeProfileView, formatRinggit } from '@mr/shared';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
 import { useSession } from '../lib/session';
+import { ProfileEditCard } from './ProfileEditCard';
 
 const ROLE_LABEL: Record<string, string> = {
   STAFF: 'Mekanik',
@@ -34,7 +35,7 @@ const DECISION_LABEL: Record<string, string> = {
 };
 
 const StatusResult = z.object({ id: z.uuid(), status: z.string() });
-const TelegramLinkResult = z.object({ url: z.url(), expiresAt: z.string() });
+const EmailResult = z.object({ id: z.uuid(), email: z.email().nullable() });
 
 export function EmployeeProfilePage() {
   const { employeeId } = useParams<{ employeeId: string }>();
@@ -45,8 +46,8 @@ export function EmployeeProfilePage() {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<'SUSPENDED' | 'TERMINATED' | null>(null);
   const [reason, setReason] = useState('');
-  const [telegramBusy, setTelegramBusy] = useState(false);
-  const [telegramNotice, setTelegramNotice] = useState<string | null>(null);
+  const [emailInput, setEmailInput] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (!employeeId) return;
@@ -103,18 +104,23 @@ export function EmployeeProfilePage() {
   const isAdmin = user?.role === 'ADMIN_HR' || user?.role === 'OWNER';
   const isSelf = user?.employeeId === profile.id;
 
-  async function linkTelegram() {
-    setTelegramBusy(true);
-    setTelegramNotice(null);
+  async function saveEmail(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!employeeId) return;
     setError(null);
+    setNotice(null);
+    setEmailBusy(true);
     try {
-      const result = await api('/telegram/link', TelegramLinkResult, { method: 'POST' });
-      window.open(result.url, '_blank', 'noopener,noreferrer');
-      setTelegramNotice('Pautan Telegram dibuka. Tekan Start dalam bot sebelum pautan tamat.');
+      await api(`/employees/${employeeId}/email`, EmailResult, {
+        method: 'PATCH',
+        body: JSON.stringify({ email: emailInput }),
+      });
+      setNotice('E-mel Google dikemas kini. Pekerja boleh log masuk sekarang.');
+      await load();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Pautan Telegram gagal dibuat.');
+      setError(caught instanceof ApiError ? caught.message : 'E-mel gagal disimpan.');
     } finally {
-      setTelegramBusy(false);
+      setEmailBusy(false);
     }
   }
 
@@ -181,6 +187,7 @@ export function EmployeeProfilePage() {
             ['No. kad pengenalan', profile.identityCardNumber],
             ['Alamat kediaman', profile.address],
             ['No. telefon', profile.phone],
+            ['E-mel Google', profile.email ?? 'Belum didaftarkan'],
             [
               'Hubungan kecemasan',
               `${profile.emergencyContactName} · ${profile.emergencyContactPhone}`,
@@ -198,31 +205,43 @@ export function EmployeeProfilePage() {
         </p>
       </section>
 
-      {isSelf ? (
+      {isAdmin ? (
         <section
-          aria-labelledby="telegram-heading"
+          aria-labelledby="email-heading"
           className="rounded-panel border border-border bg-surface p-5"
         >
           <h2
-            id="telegram-heading"
+            id="email-heading"
             className="text-sm font-semibold uppercase tracking-wide text-ink-muted"
           >
-            Telegram
+            Akaun Google
           </h2>
           <p className="mt-2 text-sm text-ink-muted">
-            Pautkan Telegram anda sekali untuk menerima kod masuk dengan lebih mudah.
+            Daftarkan e-mel Google pekerja. Hanya e-mel yang sepadan dengan rekod ini boleh log
+            masuk.
           </p>
-          <button
-            type="button"
-            onClick={() => void linkTelegram()}
-            disabled={telegramBusy}
-            className="mt-3 min-h-11 rounded-control bg-accent px-4 py-2.5 text-sm font-bold text-accent-ink disabled:opacity-50"
+          <form
+            className="mt-3 flex flex-col gap-2 sm:flex-row"
+            onSubmit={(event) => {
+              void saveEmail(event);
+            }}
           >
-            {telegramBusy ? 'Menyediakan pautan…' : 'Sahkan Telegram'}
-          </button>
-          <p role="status" aria-live="polite" className="mt-3 min-h-5 text-sm text-ink-muted">
-            {telegramNotice}
-          </p>
+            <input
+              type="email"
+              aria-label="E-mel Google pekerja"
+              placeholder="nama@gmail.com"
+              value={emailInput || (profile.email ?? '')}
+              onChange={(event) => setEmailInput(event.target.value)}
+              className="min-h-11 flex-1 rounded-control border border-border-strong bg-surface px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={emailBusy}
+              className="min-h-11 rounded-control bg-accent px-4 py-2 text-sm font-bold text-accent-ink disabled:opacity-50"
+            >
+              {emailBusy ? 'Menyimpan…' : 'Simpan e-mel'}
+            </button>
+          </form>
         </section>
       ) : null}
 
@@ -371,6 +390,7 @@ export function EmployeeProfilePage() {
           </p>
         </section>
       ) : null}
+      {isAdmin ? <ProfileEditCard profile={profile} onSaved={load} /> : null}
     </div>
   );
 }

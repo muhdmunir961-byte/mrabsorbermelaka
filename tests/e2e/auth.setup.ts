@@ -1,28 +1,31 @@
-import { expect, test as setup } from '@playwright/test';
+import { test as setup } from '@playwright/test';
 
 export const STAFF_STATE = 'tests/.auth/staff.json';
 
-const DEMO_PHONE = '+60123456789';
+const WEB_URL = process.env.WEB_URL ?? 'http://127.0.0.1:5173';
 
 /**
- * Signs in once for the whole run and saves the session cookie.
- *
- * Doing this per test would hit the real OTP rate limit (5 requests per 5
- * minutes per IP), which is a control we want to keep, not weaken for tests.
+ * Google OAuth cannot be driven in CI without a real Google account. The test
+ * runner therefore accepts a pre-minted session token from the environment
+ * (created with the same SESSION_SECRET the API uses) and stores it as the
+ * Playwright storage state. Without it the browser projects stay skipped.
  */
-setup('authenticate as staff', async ({ request }) => {
-  const requested = await request.post('/api/v1/auth/otp/request', {
-    data: { phone: DEMO_PHONE },
-  });
-  expect(requested.ok()).toBeTruthy();
-
-  const { devCode } = (await requested.json()) as { devCode?: string };
-  expect(devCode, 'the development OTP must be returned outside production').toBeTruthy();
-
-  const verified = await request.post('/api/v1/auth/otp/verify', {
-    data: { phone: DEMO_PHONE, code: devCode },
-  });
-  expect(verified.ok()).toBeTruthy();
-
-  await request.storageState({ path: STAFF_STATE });
+setup('authenticate as staff via test session', async ({ browser }) => {
+  const token = process.env.E2E_SESSION_TOKEN;
+  if (!token) {
+    setup.skip(true, 'Set E2E_SESSION_TOKEN to run browser tests without Google OAuth');
+    return;
+  }
+  const context = await browser.newContext();
+  await context.addCookies([
+    {
+      name: 'mr_session',
+      value: token,
+      url: WEB_URL,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await context.storageState({ path: STAFF_STATE });
+  await context.close();
 });

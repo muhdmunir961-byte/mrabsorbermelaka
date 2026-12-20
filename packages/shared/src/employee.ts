@@ -28,6 +28,7 @@ export type EmployeeSummary = z.infer<typeof EmployeeSummary>;
 
 export const EmployeeProfile = EmployeeSummary.extend({
   phone: MalaysianPhone,
+  email: z.email().nullable(),
   identityCardNumber: z
     .string()
     .regex(/^\d{6}-\d{2}-\d{4}$/, 'Use the 12-digit MyKad format, e.g. 920412-04-5541'),
@@ -103,3 +104,43 @@ export const EmploymentStatusInput = z
     path: ['status'],
   });
 export type EmploymentStatusInput = z.infer<typeof EmploymentStatusInput>;
+
+export const EmployeeCreateInput = z
+  .object({
+    phone: MalaysianPhone,
+    fullName: z.string().trim().min(3, 'Nama terlalu pendek').max(120),
+    email: z.email().max(254).nullable().optional(),
+    role: Role,
+    branchCode: BranchCode,
+  })
+  .strict();
+export type EmployeeCreateInput = z.infer<typeof EmployeeCreateInput>;
+
+export const EmployeeRenameInput = z
+  .object({
+    fullName: z.string().trim().min(3, 'Nama terlalu pendek').max(120),
+  })
+  .strict();
+export type EmployeeRenameInput = z.infer<typeof EmployeeRenameInput>;
+
+export const EmployeeProfileUpdate = z
+  .object({
+    fullName: z.string().trim().min(3).max(120).optional(),
+    phone: MalaysianPhone.optional(),
+    email: z.email().max(254).nullable().optional(),
+    identityCardNumber: z
+      .string()
+      .regex(/^\d{6}-\d{2}-\d{4}$/, 'Use the 12-digit MyKad format')
+      .optional(),
+    address: z.string().trim().min(1).max(400).optional(),
+    emergencyContactName: z.string().trim().min(1).max(120).optional(),
+    emergencyContactPhone: MalaysianPhone.optional(),
+    maritalStatus: z.string().trim().max(80).optional(),
+    baseSalarySen: z.int().nonnegative().optional(),
+    hourlyRateSen: z.int().nonnegative().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'Nyatakan sekurang-kurangnya satu medan untuk dikemas kini',
+  });
+export type EmployeeProfileUpdate = z.infer<typeof EmployeeProfileUpdate>;

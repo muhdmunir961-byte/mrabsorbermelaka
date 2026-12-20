@@ -1,82 +1,65 @@
-# Deploying the two halves
+# Deploying Mr. Absorber HR (Turso + Google login)
 
-The web app and the API are separate deployables. Nothing in either one requires
-the other to live on the same host.
-
-## What is separate
-
-|                  | `apps/web`                    | `apps/api`                   |
-| :--------------- | :---------------------------- | :--------------------------- |
-| Build            | `vite build` → static `dist/` | `tsc` / `tsx` → Node process |
-| Needs a database | no                            | yes                          |
-| Holds secrets    | no                            | yes                          |
-| Scales by        | CDN                           | instance + connection pool   |
-
-The only contract between them is `packages/shared`, which is compiled into both.
+The web app (`apps/web`) and API (`apps/api`) run as one origin behind nginx or
+the Cloudflare Pages worker. The database is Turso/libSQL, and sign-in uses
+Google OAuth/OIDC. Telegram login and phone OTP have been removed.
 
 ## Configuration
 
-**API** (`apps/api/.env`):
+Never commit real credentials or `.env` files. Inject secrets at runtime.
 
-| Variable               | Purpose                                                     |
-| :--------------------- | :---------------------------------------------------------- |
-| `DATABASE_URL`         | PostgreSQL connection string, `sslmode=require` for hosted  |
-| `SESSION_SECRET`       | 32+ characters, not the development placeholder             |
-| `FIELD_ENCRYPTION_KEY` | 32 bytes, base64                                            |
-| `FIELD_INDEX_KEY`      | 32+ characters                                              |
-| `CORS_ORIGIN`          | the web app origin(s), comma separated, https in production |
-| `OTP_EXPOSE_DEV_CODE`  | must be `false` in production; startup refuses otherwise    |
+### API
 
-**Web** (build time):
+| Variable                                    | Purpose                                                                                 |
+| ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `TURSO_DATABASE_URL`                        | `libsql://...` for remote-only, or `file:/data/app.db` when using embedded replica sync |
+| `TURSO_SYNC_URL`                            | Optional `libsql://...` remote URL for embedded replica sync                            |
+| `TURSO_AUTH_TOKEN`                          | Turso database token (required for remote/sync in production)                           |
+| `SESSION_SECRET`                            | 32+ random characters; signs the session cookie                                         |
+| `FIELD_ENCRYPTION_KEY`                      | 32-byte base64 AES key for PII fields                                                   |
+| `FIELD_INDEX_KEY`                           | 32+ character HMAC key for blind indexes                                                |
+| `CORS_ORIGIN`                               | Exact web origin(s), comma separated                                                    |
+| `APP_BASE_URL`                              | Public web URL to redirect to after Google login                                        |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth 2.0 Web Client credentials                                                 |
+| `GOOGLE_REDIRECT_URI`                       | `https://<origin>/api/v1/auth/google/callback`                                          |
+| `GOOGLE_ALLOWED_DOMAINS`                    | Optional comma-separated email domains allowed to sign in                               |
+| `TRUST_PROXY`                               | `true` only behind Cloudflare/nginx so rate limits see the real client IP               |
 
-| Variable            | Purpose                                             |
-| :------------------ | :-------------------------------------------------- |
-| `VITE_API_BASE_URL` | `https://api.example.com`. Empty means same origin. |
+### Embedded replica sync
 
-`VITE_` values are baked into the bundle and are public. Never put a secret there.
+Set `TURSO_DATABASE_URL=file:/data/app.db`, `TURSO_SYNC_URL=libsql://...`, and
+`TURSO_AUTH_TOKEN`. The API syncs the local SQLite file with Turso on a 30-second
+interval (`src/db.ts`). Keep exactly one API replica writing to that volume;
+SQLite/libSQL embedded replicas are single-writer.
 
-## The cookie when the two are on different hosts
-
-The session cookie is `HttpOnly` and, in production, `SameSite=None; Secure`.
-That combination is mandatory for cross-site cookies and requires HTTPS on both
-sides. Two consequences worth stating:
-
-- **Serve both over HTTPS.** A `Secure` cookie is silently dropped over plain
-  HTTP, which looks like "login does nothing".
-- **Set `CORS_ORIGIN` to the exact web origin.** A wildcard is refused because
-  credentials cannot be sent with `Access-Control-Allow-Origin: *`.
-
-If the two are on one host behind a reverse proxy, leave `VITE_API_BASE_URL`
-empty and keep `CORS_ORIGIN` on the same origin: the cookie stays `SameSite=Lax`.
-
-## Order of operations
+### Apply migrations
 
 ```bash
-# 1. database
-npm run db:migrate:deploy --workspace @mr/api
-npm run db:seed --workspace @mr/api        # development only
-
-# 2. api
-npm run build --workspace @mr/api
-node apps/api/dist/server.js               # or `npm run serve --workspace @mr/api`
-
-# 3. web
-VITE_API_BASE_URL=https://api.example.com npm run build --workspace @mr/web
-# upload apps/web/dist to any static host
-
-# 4. check
-curl https://api.example.com/health        # process is up
-curl https://api.example.com/health/ready  # database is reachable
+TURSO_DATABASE_URL=libsql://... TURSO_AUTH_TOKEN=... npm run db:migrate:deploy
+TURSO_DATABASE_URL=libsql://... TURSO_AUTH_TOKEN=... npm run db:bootstrap --workspace @mr/api
 ```
 
-`/health` and `/health/ready` are deliberately distinct: a process that answers
-but cannot reach the database is not healthy, and a load balancer must not send
-traffic to it.
+`db:bootstrap` seeds only branches and service types. Do not run the demo seed
+in production; it refuses to run when `NODE_ENV=production`.
 
-## Face matching keeps a browser alive
+### Provision the first employee / Google email
 
-The API runs its face comparison in headless Chromium (`src/face/matcher.ts`),
-started lazily on first use. On a host without the shared libraries Chromium
-needs, `/face/*` fails while the rest of the API works. If Chromium cannot be
-installed there, face matching has to move to its own service rather than being
-silently disabled.
+```bash
+npx tsx apps/api/prisma/register-employee.ts \
+  --phone +60... --name "Nama Penuh" --email owner@example.com --role OWNER
+```
+
+Then configure the Google OAuth consent screen and authorized redirect URI
+(`/api/v1/auth/google/callback`) in Google Cloud.
+
+### Health checks
+
+- `GET /health` — process liveness
+- `GET /health/ready` — database reachability (`SELECT 1`)
+
+## Web
+
+Set `VITE_API_BASE_URL` empty when nginx/worker proxies `/api` on the same
+origin. Build with `npm run build:web --workspace @mr/web`. The worker/nginx
+proxy keeps the session cookie first-party (`HttpOnly`, `SameSite=Lax`, `Secure`
+in production) and applies CSP, HSTS, nosniff and frame-deny headers.

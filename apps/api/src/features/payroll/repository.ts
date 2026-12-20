@@ -108,4 +108,16 @@ export const payrollRepository = {
       include: { lines: { include: { employee: { select: { fullName: true, role: true } } } } },
     });
   },
+
+  listLinesForEmployee(employeeId: string) {
+    return prisma.payrollLine.findMany({
+      where: { employeeId, run: { status: { in: ['APPROVED', 'PAID'] } } },
+      include: {
+        run: { select: { periodYear: true, periodMonth: true, status: true } },
+        employee: { select: { fullName: true, role: true } },
+      },
+      orderBy: [{ run: { periodYear: 'desc' } }, { run: { periodMonth: 'desc' } }],
+      take: 24,
+    });
+  },
 };

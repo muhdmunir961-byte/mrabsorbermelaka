@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
+import { AnnouncementItem } from '@mr/shared';
 import { AttendanceSummary, JobBoard, formatRinggit } from '@mr/shared';
 import type { JobCard } from '@mr/shared';
 import { ApiError, api } from '../lib/api';
@@ -50,18 +51,21 @@ export function StaffHomePage() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [tick, setTick] = useState(0);
+  const [announcements, setAnnouncements] = useState<z.infer<typeof AnnouncementItem>[]>([]);
 
   const load = useCallback(async () => {
-    const [mine, pay, jobs, today] = await Promise.all([
+    const [mine, pay, jobs, today, ann] = await Promise.all([
       api('/attendance/me', MyRecordSchema),
       api('/jobs/commission/today', CommissionSchema),
       api('/jobs/board', JobBoard),
       api('/attendance/today', AttendanceSummary),
+      api('/announcements', z.object({ items: z.array(AnnouncementItem) })),
     ]);
     setRecord(mine);
     setCommissionSen(pay.commissionSen);
     setBoard(jobs);
     setSummary(today);
+    setAnnouncements(ann.items);
     setLoaded(true);
   }, []);
 
@@ -255,6 +259,36 @@ export function StaffHomePage() {
                     {job.status === 'IN_PROGRESS' ? 'Sedang dibuat' : 'Belum bermula'}
                   </span>
                 </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section
+        aria-labelledby="announcements-heading"
+        className="rounded-panel border border-border bg-surface p-5"
+      >
+        <h2
+          id="announcements-heading"
+          className="text-sm font-semibold uppercase tracking-wide text-ink-muted"
+        >
+          Pengumuman
+        </h2>
+        {announcements.length === 0 ? (
+          <p className="mt-2 text-sm text-ink-muted">Tiada pengumuman baharu.</p>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {announcements.slice(0, 5).map((item) => (
+              <li key={item.id} className="rounded-control border border-border p-3">
+                <p className="text-sm font-semibold">{item.title}</p>
+                <p className="mt-1 text-xs text-ink-muted">
+                  {item.authorName} ·{' '}
+                  {new Intl.DateTimeFormat('ms-MY', {
+                    timeZone: 'Asia/Kuala_Lumpur',
+                    dateStyle: 'medium',
+                  }).format(new Date(item.publishedAt))}
+                </p>
+                <p className="mt-1 text-sm">{item.body}</p>
               </li>
             ))}
           </ul>

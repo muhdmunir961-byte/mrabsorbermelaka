@@ -1,3 +1,10 @@
+import {
+  BranchCode,
+  EmploymentStatus,
+  LeaveType,
+  RequestStatus,
+  Role as RoleSchema,
+} from '@mr/shared';
 import type {
   EmployeeDirectoryQuery,
   EmployeeProfileView,
@@ -10,6 +17,7 @@ import { ADMIN_ROLES } from '../../auth/guard.js';
 import { decryptField, blindIndex, encryptField, encryptSen } from '../../crypto/field.js';
 import { conflict, forbidden, notFound, validationFailed } from '../../errors.js';
 import { employeeRepository as repo } from './repository.js';
+import { recordAudit } from '../audit/service.js';
 
 export async function listDirectory(query: EmployeeDirectoryQuery): Promise<Page<EmployeeSummary>> {
   const { total, rows } = await repo.list(query);
@@ -17,9 +25,9 @@ export async function listDirectory(query: EmployeeDirectoryQuery): Promise<Page
     items: rows.map((row) => ({
       id: row.id,
       fullName: row.fullName,
-      role: row.role,
-      branchCode: row.branch.code,
-      status: row.status,
+      role: RoleSchema.parse(row.role),
+      branchCode: BranchCode.parse(row.branch.code),
+      status: EmploymentStatus.parse(row.status),
       avatarUrl: row.avatarUrl,
     })),
     page: query.page,
@@ -69,11 +77,12 @@ export async function getProfile(
   return {
     id: employee.id,
     fullName: employee.fullName,
-    role: employee.role,
-    branchCode: employee.branch.code,
-    status: employee.status,
+    role: RoleSchema.parse(employee.role),
+    branchCode: BranchCode.parse(employee.branch.code),
+    status: EmploymentStatus.parse(employee.status),
     avatarUrl: employee.avatarUrl,
     phone: employee.phone,
+    email: employee.email,
     // Personal fields are stored encrypted; they are decrypted only here, on the
     // one route that is allowed to show them.
     identityCardNumber: decryptField(employee.identityCardEnc),
@@ -84,7 +93,7 @@ export async function getProfile(
       : '',
     maritalStatus: employee.maritalStatus,
     joinedOn: employee.joinedOn.toISOString().slice(0, 10),
-    employmentStatus: employee.status,
+    employmentStatus: EmploymentStatus.parse(employee.status),
     leaveRemainingDays,
     stats: { attendanceRatePct, jobsCompleted, mcDaysThisYear, commissionThisMonthSen },
     documents: documents.map((doc) => ({
@@ -96,8 +105,8 @@ export async function getProfile(
     })),
     recentLeave: recentLeave.map((row) => ({
       id: row.id,
-      type: row.type,
-      status: row.status,
+      type: LeaveType.parse(row.type),
+      status: RequestStatus.parse(row.status),
       startDate: row.startDate.toISOString().slice(0, 10),
       endDate: row.endDate.toISOString().slice(0, 10),
       days: row.days,
@@ -143,7 +152,7 @@ export async function changeEmploymentStatus(
   const current = await repo.findStatus(employeeId);
   if (!current) throw notFound('That employee does not exist');
 
-  assertMayManage(approver, { id: employeeId, role: current.role });
+  assertMayManage(approver, { id: employeeId, role: RoleSchema.parse(current.role) });
 
   if (current.status !== 'ACTIVE') {
     throw conflict(`That employee is already ${current.status.toLowerCase()}`);
@@ -157,14 +166,43 @@ export async function changeEmploymentStatus(
   const changed = await repo.changeStatus(employeeId, 'ACTIVE', input.status);
   if (!changed) throw conflict('That employee changed status a moment ago; reload and retry');
 
+  await recordAudit({
+    actor: approver,
+    action: 'EMPLOYEE_STATUS_CHANGED',
+    entityType: 'Employee',
+    entityId: employeeId,
+    metadata: { status: input.status, reason: input.reason },
+  });
   return { id: employeeId, status: input.status };
 }
 
 /**
- * Corrects a misspelled or outdated name. Kept here rather than in the Telegram
- * module so the rule that only HR/owner may edit an employee record lives with the
- * rest of the employee rules.
+ * Corrects a misspelled or outdated name. Kept here so the rule that only
+ * HR/owner may edit an employee record lives with the rest of the employee rules.
  */
+export async function updateEmployeeEmail(
+  actor: SessionUser,
+  employeeId: string,
+  email: string,
+): Promise<{ id: string; email: string | null }> {
+  const target = await repo.findStatus(employeeId);
+  if (!target) throw notFound('That employee does not exist');
+  assertMayManage(actor, { id: employeeId, role: RoleSchema.parse(target.role) });
+  const normalised = email.trim().toLowerCase();
+  const clash = await repo.findByEmail(normalised);
+  if (clash && clash.id !== employeeId) {
+    throw conflict('E-mel ini sudah digunakan oleh pekerja lain');
+  }
+  const updated = await repo.updateEmail(employeeId, normalised);
+  await recordAudit({
+    actor,
+    action: 'EMPLOYEE_EMAIL_UPDATED',
+    entityType: 'Employee',
+    entityId: employeeId,
+  });
+  return updated;
+}
+
 export async function renameEmployee(
   actor: SessionUser,
   employeeId: string,
@@ -172,7 +210,7 @@ export async function renameEmployee(
 ): Promise<{ id: string; fullName: string }> {
   const target = await repo.findStatus(employeeId);
   if (!target) throw notFound('That employee does not exist');
-  assertMayManage(actor, { id: employeeId, role: target.role });
+  assertMayManage(actor, { id: employeeId, role: RoleSchema.parse(target.role) });
 
   const name = fullName.trim().replace(/\s+/g, ' ');
   if (name.length < 3) {
@@ -182,7 +220,14 @@ export async function renameEmployee(
     throw validationFailed([{ path: 'fullName', message: 'Nama terlalu panjang' }]);
   }
 
-  return repo.rename(employeeId, name);
+  const updated = await repo.rename(employeeId, name);
+  await recordAudit({
+    actor,
+    action: 'EMPLOYEE_RENAMED',
+    entityType: 'Employee',
+    entityId: employeeId,
+  });
+  return updated;
 }
 
 /**
@@ -195,6 +240,7 @@ export async function createEmployee(
   input: {
     phone: string;
     fullName: string;
+    email?: string | null;
     role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER';
     branchCode: 'MELAKA_UTAMA' | 'AYER_KEROH';
   },
@@ -213,6 +259,10 @@ export async function createEmployee(
   if (existing) {
     throw conflict(`Nombor ${input.phone} sudah didaftarkan untuk ${existing.fullName}`);
   }
+  if (input.email) {
+    const emailClash = await repo.findByEmail(input.email.toLowerCase());
+    if (emailClash) throw conflict('E-mel ini sudah digunakan oleh pekerja lain');
+  }
 
   const branch = await repo.findBranchByCode(input.branchCode);
   if (!branch) throw notFound(`Cawangan ${input.branchCode} tidak wujud`);
@@ -227,9 +277,10 @@ export async function createEmployee(
     );
   }
 
-  return repo.create({
+  const created = await repo.create({
     fullName: name,
     phone: input.phone,
+    email: input.email ?? null,
     role: input.role,
     branchId: branch.id,
     joinedOn: new Date(),
@@ -242,4 +293,84 @@ export async function createEmployee(
     baseSalaryEnc: encryptSen(0),
     hourlyRateEnc: encryptSen(0),
   });
+  await recordAudit({
+    actor,
+    action: 'EMPLOYEE_CREATED',
+    entityType: 'Employee',
+    entityId: created.id,
+    metadata: { role: input.role, branchCode: input.branchCode },
+  });
+  return created;
+}
+
+export async function updateEmployeeProfile(
+  actor: SessionUser,
+  employeeId: string,
+  input: {
+    fullName?: string;
+    phone?: string;
+    email?: string | null;
+    identityCardNumber?: string;
+    address?: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    maritalStatus?: string;
+    baseSalarySen?: number;
+    hourlyRateSen?: number;
+  },
+): Promise<{ id: string }> {
+  const target = await repo.findStatus(employeeId);
+  if (!target) throw notFound('That employee does not exist');
+  assertMayManage(actor, { id: employeeId, role: RoleSchema.parse(target.role) });
+
+  const data: Record<string, unknown> = {};
+  if (input.fullName !== undefined) {
+    const name = input.fullName.trim().replace(/\s+/g, ' ');
+    if (name.length < 3)
+      throw validationFailed([{ path: 'fullName', message: 'Nama terlalu pendek' }]);
+    data.fullName = name;
+  }
+  if (input.phone !== undefined) {
+    const clash = await repo.findByPhone(input.phone);
+    if (clash && clash.id !== employeeId) throw conflict('Nombor telefon ini sudah digunakan');
+    data.phone = input.phone;
+  }
+  if (input.email !== undefined) {
+    if (input.email === null) {
+      data.email = null;
+      data.googleSub = null;
+    } else {
+      const email = input.email.trim().toLowerCase();
+      const clash = await repo.findByEmail(email);
+      if (clash && clash.id !== employeeId) throw conflict('E-mel ini sudah digunakan');
+      data.email = email;
+      data.googleSub = null;
+    }
+  }
+  if (input.identityCardNumber !== undefined) {
+    const index = blindIndex(input.identityCardNumber);
+    const clash = await repo.findByIdentityIndex(index);
+    if (clash && clash.id !== employeeId) throw conflict('Nombor IC ini sudah digunakan');
+    data.identityCardEnc = encryptField(input.identityCardNumber);
+    data.identityCardIndex = index;
+  }
+  if (input.address !== undefined) data.addressEnc = encryptField(input.address);
+  if (input.emergencyContactName !== undefined)
+    data.emergencyContactName = input.emergencyContactName;
+  if (input.emergencyContactPhone !== undefined) {
+    data.emergencyContactPhoneEnc = encryptField(input.emergencyContactPhone);
+  }
+  if (input.maritalStatus !== undefined) data.maritalStatus = input.maritalStatus;
+  if (input.baseSalarySen !== undefined) data.baseSalaryEnc = encryptSen(input.baseSalarySen);
+  if (input.hourlyRateSen !== undefined) data.hourlyRateEnc = encryptSen(input.hourlyRateSen);
+
+  const updated = await repo.updateProfile(employeeId, data);
+  await recordAudit({
+    actor,
+    action: 'EMPLOYEE_PROFILE_UPDATED',
+    entityType: 'Employee',
+    entityId: employeeId,
+    metadata: { fields: Object.keys(input) },
+  });
+  return updated;
 }

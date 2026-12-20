@@ -85,3 +85,13 @@ export const AttendanceSummary = z.object({
   headcount: z.int().nonnegative(),
 });
 export type AttendanceSummary = z.infer<typeof AttendanceSummary>;
+
+export const ManualAttendanceInput = z
+  .object({
+    employeeId: z.uuid(),
+    date: z.iso.date(),
+    state: AttendanceState,
+    note: z.string().trim().min(3).max(300),
+  })
+  .strict();
+export type ManualAttendanceInput = z.infer<typeof ManualAttendanceInput>;

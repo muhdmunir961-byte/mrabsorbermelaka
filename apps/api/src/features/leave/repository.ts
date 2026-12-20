@@ -133,4 +133,16 @@ export const leaveRepository = {
       return tx.leaveRequest.findUnique({ where: { id: params.id } });
     });
   },
+
+  listUpcomingApproved() {
+    return prisma.leaveRequest.findMany({
+      where: {
+        status: 'APPROVED',
+        endDate: { gte: new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z') },
+      },
+      include: { employee: { select: { fullName: true } } },
+      orderBy: { startDate: 'asc' },
+      take: 60,
+    });
+  },
 };

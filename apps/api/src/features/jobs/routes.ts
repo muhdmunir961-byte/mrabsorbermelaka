@@ -16,21 +16,20 @@ const BoardQuery = z.object({ branchCode: BranchCode.optional() }).strict();
 
 export const jobRoutes: FastifyPluginAsync = async (app) => {
   app.get('/board', async (request) => {
-    currentUser(request);
+    await currentUser(request);
     const { branchCode } = parseInput(BoardQuery, request.query);
-    const board = await getBoard();
-    return branchCode ? { ...board, branchCode } : board;
+    return getBoard(branchCode);
   });
 
   app.post('/:jobId/transition', async (request, reply) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     const { jobId } = parseInput(JobIdParams, request.params);
     const input = parseInput(JobTransitionInput, request.body);
     return reply.code(200).send(await transitionJob(user, jobId, input));
   });
 
   app.get('/commission/today', async (request) => {
-    const user = currentUser(request);
+    const user = await currentUser(request);
     return { commissionSen: await commissionToday(user) };
   });
 };

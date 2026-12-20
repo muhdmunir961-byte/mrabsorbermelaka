@@ -18,7 +18,7 @@
     "build:web": "npm run build --workspace @mr/web",
     "start": "node apps/api/dist/server.js",
     "prestart": "npm run build",
-    "db:migrate:deploy": "prisma migrate deploy --schema apps/api/prisma/schema.prisma",
+    "db:migrate:deploy": "node scripts/apply-turso-migrations.mjs",
     "db:generate": "npm run db:generate --workspace @mr/api",
     "db:migrate": "npm run db:migrate --workspace @mr/api",
     "db:seed": "npm run db:seed --workspace @mr/api",
@@ -30,7 +30,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.json",
     "test:e2e": "bash scripts/with-browser-libs.sh playwright test",
     "test:unit": "npm run test --workspaces --if-present",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:unit && npm run test:e2e"
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:unit && npm run test:e2e",
+    "db:turso:apply": "node scripts/apply-turso-migrations.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -49,9 +50,5 @@
     "prisma@7.10.1": true,
     "@tensorflow/tfjs-node@4.22.0": true,
     "core-js@3.29.1": true
-  },
-  "dependencies": {
-    "@neon/config": "^1.13.0",
-    "@neon/env": "^2.1.0"
   }
 }

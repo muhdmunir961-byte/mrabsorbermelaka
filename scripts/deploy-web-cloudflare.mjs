@@ -20,7 +20,7 @@ const readSecret = (file) => {
   return readFileSync(file, 'utf8').trim();
 };
 
-const token = readSecret('.cloudflare-token');
+const token = process.env.CLOUDFLARE_API_TOKEN ?? readSecret('.cloudflare-token');
 if (token === '') {
   console.error('FAIL: .cloudflare-token is empty.');
   console.error('Create a token at dash.cloudflare.com -> My Profile -> API Tokens');
