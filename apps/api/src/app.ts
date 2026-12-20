@@ -12,6 +12,7 @@ import { prisma } from './db.js';
 import { toErrorDetails } from './validate.js';
 import { analyticsRoutes } from './features/analytics/routes.js';
 import { auditRoutes } from './features/audit/routes.js';
+import { branchRoutes } from './features/branches/routes.js';
 import { notificationRoutes } from './features/notifications/routes.js';
 import { authRoutes } from './features/auth/routes.js';
 import { documentRoutes } from './features/documents/routes.js';
@@ -155,6 +156,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(faceRoutes, { prefix: '/face' });
       await scope.register(notificationRoutes);
       await scope.register(auditRoutes, { prefix: '/audit' });
+      await scope.register(branchRoutes, { prefix: '/branches' });
     },
     { prefix: '/api/v1' },
   );

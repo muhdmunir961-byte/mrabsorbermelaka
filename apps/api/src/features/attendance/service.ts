@@ -157,7 +157,12 @@ export async function recordManualAttendance(
   actor: SessionUser,
   input: { employeeId: string; date: string; state: AttendanceState; note: string },
 ) {
-  if (actor.role !== 'FOREMAN' && actor.role !== 'ADMIN_HR' && actor.role !== 'OWNER') {
+  if (
+    actor.role !== 'FOREMAN' &&
+    actor.role !== 'ADMIN_HR' &&
+    actor.role !== 'OWNER' &&
+    actor.role !== 'PRODUCER'
+  ) {
     throw forbidden('Manual attendance must be recorded by a foreman or above');
   }
   const employee = await repo.findEmployee(input.employeeId);

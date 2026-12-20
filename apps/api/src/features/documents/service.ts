@@ -110,7 +110,7 @@ export async function readDocument(
   // The owner, or HR/owner, may read it. Anyone else gets the same 404 as a
   // missing document so the existence of a file is not leaked.
   const isOwner = row.employeeId === user.employeeId;
-  const isAdmin = user.role === 'ADMIN_HR' || user.role === 'OWNER';
+  const isAdmin = user.role === 'ADMIN_HR' || user.role === 'OWNER' || user.role === 'PRODUCER';
   if (!isOwner && !isAdmin) throw notFound('That document does not exist');
 
   const body = await storage.get(row.storageKey);

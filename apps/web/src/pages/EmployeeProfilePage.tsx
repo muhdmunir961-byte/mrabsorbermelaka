@@ -12,6 +12,7 @@ const ROLE_LABEL: Record<string, string> = {
   FOREMAN: 'Foreman',
   ADMIN_HR: 'Admin / HR',
   OWNER: 'Pemilik',
+  PRODUCER: 'Producer',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -102,7 +103,7 @@ export function EmployeeProfilePage() {
     );
   }
 
-  const isAdmin = user?.role === 'ADMIN_HR' || user?.role === 'OWNER';
+  const isAdmin = user?.role === 'ADMIN_HR' || user?.role === 'OWNER' || user?.role === 'PRODUCER';
   const isSelf = user?.employeeId === profile.id;
 
   async function saveEmail(event: React.FormEvent<HTMLFormElement>) {

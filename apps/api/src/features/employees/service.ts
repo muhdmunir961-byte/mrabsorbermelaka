@@ -29,6 +29,8 @@ export async function listDirectory(query: EmployeeDirectoryQuery): Promise<Page
       branchCode: BranchCode.parse(row.branch.code),
       status: EmploymentStatus.parse(row.status),
       avatarUrl: row.avatarUrl,
+      phone: row.phone,
+      email: row.email,
     })),
     page: query.page,
     pageSize: query.pageSize,
@@ -41,7 +43,8 @@ export async function getProfile(
   employeeId: string,
 ): Promise<EmployeeProfileView> {
   const isSelf = user.employeeId === employeeId;
-  const canSeeOthers = user.role === 'ADMIN_HR' || user.role === 'OWNER';
+  const canSeeOthers =
+    user.role === 'ADMIN_HR' || user.role === 'OWNER' || user.role === 'PRODUCER';
   if (!isSelf && !canSeeOthers) {
     throw forbidden('You may only view your own profile');
   }
@@ -121,22 +124,32 @@ export async function getProfile(
  */
 export function assertMayManage(
   actor: SessionUser,
-  target: { id: string; role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' },
+  target: { id: string; role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER' },
 ): void {
   if (!ADMIN_ROLES.includes(actor.role)) throw forbidden();
-  if (target.role === 'OWNER' && actor.role !== 'OWNER') {
-    throw forbidden('Hanya OWNER boleh mengubah rekod OWNER');
+  if (target.role === 'PRODUCER' && actor.role !== 'PRODUCER') {
+    throw forbidden('Hanya PRODUCER boleh mengubah rekod PRODUCER');
+  }
+  if (target.role === 'OWNER' && actor.role !== 'OWNER' && actor.role !== 'PRODUCER') {
+    throw forbidden('Hanya OWNER atau PRODUCER boleh mengubah rekod OWNER');
   }
 }
 
 /** Roles an actor is allowed to hand out. ADMIN_HR may not mint another OWNER. */
 export function assertMayAssignRole(
   actor: SessionUser,
-  role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER',
+  role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER',
 ): void {
   if (!ADMIN_ROLES.includes(actor.role)) throw forbidden();
-  if ((role === 'OWNER' || role === 'ADMIN_HR') && actor.role !== 'OWNER') {
-    throw forbidden('Hanya OWNER boleh mencipta akaun ADMIN_HR atau OWNER');
+  if (role === 'PRODUCER' && actor.role !== 'PRODUCER') {
+    throw forbidden('Hanya PRODUCER boleh melantik PRODUCER');
+  }
+  if (
+    (role === 'OWNER' || role === 'ADMIN_HR') &&
+    actor.role !== 'OWNER' &&
+    actor.role !== 'PRODUCER'
+  ) {
+    throw forbidden('Hanya OWNER atau PRODUCER boleh mencipta akaun ADMIN_HR atau OWNER');
   }
 }
 
@@ -145,16 +158,17 @@ export async function changeEmploymentStatus(
   employeeId: string,
   input: EmploymentStatusInput,
 ): Promise<{ id: string; status: string }> {
-  if (input.status === 'ACTIVE') {
-    throw conflict('Reactivating an employee is not supported by this endpoint');
+  if (input.status === 'ACTIVE' || input.status === 'INVITED') {
+    throw conflict('Only suspension or termination is supported by this endpoint');
   }
+  const nextStatus = input.status;
 
   const current = await repo.findStatus(employeeId);
   if (!current) throw notFound('That employee does not exist');
 
   assertMayManage(approver, { id: employeeId, role: RoleSchema.parse(current.role) });
 
-  if (current.status !== 'ACTIVE') {
+  if (current.status !== 'ACTIVE' && current.status !== 'INVITED') {
     throw conflict(`That employee is already ${current.status.toLowerCase()}`);
   }
 
@@ -163,7 +177,8 @@ export async function changeEmploymentStatus(
     throw forbidden('You cannot change your own employment status');
   }
 
-  const changed = await repo.changeStatus(employeeId, 'ACTIVE', input.status);
+  const fromStatus = current.status === 'INVITED' ? 'INVITED' : 'ACTIVE';
+  const changed = await repo.changeStatus(employeeId, fromStatus, nextStatus);
   if (!changed) throw conflict('That employee changed status a moment ago; reload and retry');
 
   await recordAudit({
@@ -238,16 +253,16 @@ export async function renameEmployee(
 export async function createEmployee(
   actor: SessionUser,
   input: {
-    phone: string;
-    fullName: string;
+    phone?: string;
+    fullName?: string;
     email?: string | null;
-    role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER';
-    branchCode: 'MELAKA_UTAMA' | 'AYER_KEROH';
+    role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER';
+    branchCode: 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG';
   },
 ): Promise<{ id: string; fullName: string; phone: string; role: string }> {
   assertMayAssignRole(actor, input.role);
 
-  const name = input.fullName.trim().replace(/\s+/g, ' ');
+  const name = (input.fullName ?? input.email ?? 'Belum Didaftarkan').trim().replace(/\s+/g, ' ');
   if (name.length < 3) {
     throw validationFailed([{ path: 'fullName', message: 'Nama terlalu pendek' }]);
   }
@@ -255,9 +270,10 @@ export async function createEmployee(
     throw validationFailed([{ path: 'fullName', message: 'Nama terlalu panjang' }]);
   }
 
-  const existing = await repo.findByPhone(input.phone);
+  const phone = input.phone ?? `+60${String(Math.floor(100000000 + Math.random() * 899999999))}`;
+  const existing = await repo.findByPhone(phone);
   if (existing) {
-    throw conflict(`Nombor ${input.phone} sudah didaftarkan untuk ${existing.fullName}`);
+    throw conflict(`Nombor ${phone} sudah didaftarkan untuk ${existing.fullName}`);
   }
   if (input.email) {
     const emailClash = await repo.findByEmail(input.email.toLowerCase());
@@ -268,7 +284,7 @@ export async function createEmployee(
   if (!branch) throw notFound(`Cawangan ${input.branchCode} tidak wujud`);
 
   // Unique placeholder so the blind index does not collide between new records.
-  const placeholderIc = `000000-00-${input.phone.slice(-6)}`;
+  const placeholderIc = `000000-00-${phone.slice(-6)}`;
   const identityCardIndex = blindIndex(placeholderIc);
   const clash = await repo.findByIdentityIndex(identityCardIndex);
   if (clash) {
@@ -279,17 +295,18 @@ export async function createEmployee(
 
   const created = await repo.create({
     fullName: name,
-    phone: input.phone,
-    email: input.email ?? null,
+    phone,
+    email: input.email ? input.email.toLowerCase() : null,
     role: input.role,
     branchId: branch.id,
+    status: input.email && !input.phone ? 'INVITED' : 'ACTIVE',
     joinedOn: new Date(),
     maritalStatus: 'Belum Dikemaskini',
     emergencyContactName: 'Belum Dikemaskini',
     identityCardEnc: encryptField(placeholderIc),
     identityCardIndex,
     addressEnc: encryptField('Belum Dikemaskini'),
-    emergencyContactPhoneEnc: encryptField(input.phone),
+    emergencyContactPhoneEnc: encryptField(phone),
     baseSalaryEnc: encryptSen(0),
     hourlyRateEnc: encryptSen(0),
   });

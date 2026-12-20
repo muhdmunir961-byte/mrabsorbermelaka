@@ -68,9 +68,16 @@ export async function loginWithGoogle(identity: GoogleIdentity): Promise<Session
     (await prisma.employee.findUnique({ where: { email }, select }));
 
   if (!employee) {
-    throw forbidden('E-mel Google ini tidak didaftarkan sebagai pekerja. Hubungi HR.');
+    await recordAudit({
+      actor: null,
+      action: 'LOGIN_DENIED',
+      entityType: 'Employee',
+      entityId: null,
+      metadata: { reason: 'email_not_invited' },
+    });
+    throw forbidden('E-mel Google ini belum dijemput oleh HR. Hubungi HR.');
   }
-  if (employee.status !== 'ACTIVE') {
+  if (employee.status !== 'ACTIVE' && employee.status !== 'INVITED') {
     throw forbidden('Akaun pekerja ini tidak aktif. Hubungi HR.');
   }
   if (employee.email && employee.email.toLowerCase() !== email) {
@@ -83,10 +90,16 @@ export async function loginWithGoogle(identity: GoogleIdentity): Promise<Session
   const role = Role.safeParse(employee.role);
   if (!role.success) throw forbidden('Peranan pekerja tidak sah.');
 
-  if (!employee.googleSub) {
+  if (!employee.googleSub || employee.status === 'INVITED') {
     await prisma.employee.update({
       where: { id: employee.id },
-      data: { googleSub: identity.sub },
+      data: {
+        googleSub: identity.sub,
+        ...(employee.status === 'INVITED' ? { status: 'ACTIVE' } : {}),
+        ...(identity.name && employee.fullName === 'Belum Didaftarkan'
+          ? { fullName: identity.name }
+          : {}),
+      },
     });
   }
 
@@ -104,4 +117,15 @@ export async function loginWithGoogle(identity: GoogleIdentity): Promise<Session
     fullName: employee.fullName,
     expiresAt: Math.floor(Date.now() / 1000) + 12 * 60 * 60,
   };
+}
+
+/** Verify the account PIN without changing it (used for session unlock / step-up). */
+export async function verifyAccountPin(user: SessionUser, pin: string): Promise<void> {
+  const row = await prisma.employee.findUnique({
+    where: { id: user.employeeId },
+    select: { pinHash: true },
+  });
+  if (!row) throw notFound('Akaun ini tidak dijumpai');
+  if (!row.pinHash) throw unauthenticated('PIN belum ditetapkan');
+  if (!verifyPin(pin, row.pinHash)) throw unauthenticated('PIN tidak sah');
 }

@@ -40,5 +40,10 @@ export async function requireRole(
   return user;
 }
 
-export const ADMIN_ROLES: readonly Role[] = ['ADMIN_HR', 'OWNER'] as const;
-export const OPERATIONS_ROLES: readonly Role[] = ['FOREMAN', 'ADMIN_HR', 'OWNER'] as const;
+export const ADMIN_ROLES: readonly Role[] = ['ADMIN_HR', 'OWNER', 'PRODUCER'] as const;
+export const OPERATIONS_ROLES: readonly Role[] = [
+  'FOREMAN',
+  'ADMIN_HR',
+  'OWNER',
+  'PRODUCER',
+] as const;

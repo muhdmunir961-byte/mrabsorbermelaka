@@ -53,7 +53,11 @@ export async function transitionJob(user: SessionUser, jobId: string, input: Job
   }
 
   // A mechanic may only move their own work; foremen and above may move any.
-  const isManager = user.role === 'FOREMAN' || user.role === 'ADMIN_HR' || user.role === 'OWNER';
+  const isManager =
+    user.role === 'FOREMAN' ||
+    user.role === 'ADMIN_HR' ||
+    user.role === 'OWNER' ||
+    user.role === 'PRODUCER';
   if (!isManager && job.assigneeId !== user.employeeId) {
     throw forbidden('That job is assigned to another mechanic');
   }

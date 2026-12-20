@@ -9,8 +9,8 @@ const DirectorySchema = z.object({
     z.object({
       id: z.uuid(),
       fullName: z.string(),
-      role: z.enum(['STAFF', 'FOREMAN', 'ADMIN_HR', 'OWNER']),
-      branchCode: z.enum(['MELAKA_UTAMA', 'AYER_KEROH']),
+      role: z.enum(['STAFF', 'FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER']),
+      branchCode: z.enum(['MELAKA_UTAMA', 'AYER_KEROH', 'SUNGAI_UDANG']),
       status: z.enum(['ACTIVE', 'SUSPENDED', 'TERMINATED']),
       avatarUrl: z.string().nullable(),
     }),
@@ -33,6 +33,7 @@ const ROLE_LABEL: Record<string, string> = {
   FOREMAN: 'Foreman',
   ADMIN_HR: 'Admin / HR',
   OWNER: 'Pemilik',
+  PRODUCER: 'Producer',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -52,8 +53,12 @@ export function EmployeesPage() {
   const [phone, setPhone] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER'>('STAFF');
-  const [branchCode, setBranchCode] = useState<'MELAKA_UTAMA' | 'AYER_KEROH'>('MELAKA_UTAMA');
+  const [role, setRole] = useState<'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER'>(
+    'STAFF',
+  );
+  const [branchCode, setBranchCode] = useState<'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG'>(
+    'MELAKA_UTAMA',
+  );
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -233,7 +238,11 @@ export function EmployeesPage() {
               >
                 {BranchCode.options.map((code) => (
                   <option key={code} value={code}>
-                    {code === 'MELAKA_UTAMA' ? 'Melaka Utama' : 'Melaka Ayer Keroh'}
+                    {code === 'MELAKA_UTAMA'
+                      ? 'Melaka Utama'
+                      : code === 'AYER_KEROH'
+                        ? 'Melaka Ayer Keroh'
+                        : 'Sungai Udang'}
                   </option>
                 ))}
               </select>
@@ -274,7 +283,11 @@ export function EmployeesPage() {
                   <span className="block font-semibold">{person.fullName}</span>
                   <span className="block text-xs text-ink-muted">
                     {ROLE_LABEL[person.role] ?? person.role} ·{' '}
-                    {person.branchCode === 'MELAKA_UTAMA' ? 'Melaka Utama' : 'Ayer Keroh'}
+                    {person.branchCode === 'MELAKA_UTAMA'
+                      ? 'Melaka Utama'
+                      : person.branchCode === 'AYER_KEROH'
+                        ? 'Ayer Keroh'
+                        : 'Sungai Udang'}
                   </span>
                 </span>
                 <span

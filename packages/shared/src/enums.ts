@@ -6,15 +6,15 @@ import { z } from 'zod';
  * check and the compile-time type cannot drift.
  */
 
-export const ROLES = ['STAFF', 'FOREMAN', 'ADMIN_HR', 'OWNER'] as const;
+export const ROLES = ['STAFF', 'FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER'] as const;
 export const Role = z.enum(ROLES);
 export type Role = z.infer<typeof Role>;
 
-export const EMPLOYMENT_STATUS = ['ACTIVE', 'SUSPENDED', 'TERMINATED'] as const;
+export const EMPLOYMENT_STATUS = ['ACTIVE', 'INVITED', 'SUSPENDED', 'TERMINATED'] as const;
 export const EmploymentStatus = z.enum(EMPLOYMENT_STATUS);
 export type EmploymentStatus = z.infer<typeof EmploymentStatus>;
 
-export const BRANCH_CODES = ['MELAKA_UTAMA', 'AYER_KEROH'] as const;
+export const BRANCH_CODES = ['MELAKA_UTAMA', 'AYER_KEROH', 'SUNGAI_UDANG'] as const;
 export const BranchCode = z.enum(BRANCH_CODES);
 export type BranchCode = z.infer<typeof BranchCode>;
 

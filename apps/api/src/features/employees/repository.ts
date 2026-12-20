@@ -7,6 +7,8 @@ const summarySelect = {
   role: true,
   status: true,
   avatarUrl: true,
+  phone: true,
+  email: true,
   branch: { select: { code: true } },
 } as const;
 
@@ -109,7 +111,11 @@ export const employeeRepository = {
   },
 
   /** Status changes are guarded on the current status so two admins cannot race. */
-  async changeStatus(id: string, from: 'ACTIVE', to: 'SUSPENDED' | 'TERMINATED'): Promise<boolean> {
+  async changeStatus(
+    id: string,
+    from: 'ACTIVE' | 'INVITED',
+    to: 'SUSPENDED' | 'TERMINATED',
+  ): Promise<boolean> {
     const result = await prisma.employee.updateMany({
       where: { id, status: from },
       data: { status: to },
@@ -164,7 +170,7 @@ export const employeeRepository = {
     });
   },
 
-  findBranchByCode(code: 'MELAKA_UTAMA' | 'AYER_KEROH') {
+  findBranchByCode(code: 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG') {
     return prisma.branch.findUnique({ where: { code }, select: { id: true } });
   },
 
@@ -176,7 +182,8 @@ export const employeeRepository = {
     fullName: string;
     phone: string;
     email: string | null;
-    role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER';
+    role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER';
+    status?: string;
     branchId: string;
     joinedOn: Date;
     maritalStatus: string;
@@ -189,7 +196,7 @@ export const employeeRepository = {
     hourlyRateEnc: string;
   }) {
     return prisma.employee.create({
-      data: { ...data, status: 'ACTIVE', leaveEntitlementDays: 21 },
+      data: { ...data, status: data.status ?? 'ACTIVE', leaveEntitlementDays: 21 },
       select: { id: true, fullName: true, phone: true, email: true, role: true },
     });
   },

@@ -19,6 +19,13 @@ const BRANCHES = [
     longitude: 102.2934,
     geofenceRadiusM: 150,
   },
+  {
+    code: 'SUNGAI_UDANG',
+    name: 'Sungai Udang',
+    latitude: 2.293,
+    longitude: 102.142,
+    geofenceRadiusM: 150,
+  },
 ];
 
 const SERVICES = [

@@ -155,8 +155,12 @@ export function App() {
     return <PinSetupGate onDone={() => setHasPin(true)} />;
   }
 
-  const isOperations = user.role === 'FOREMAN' || user.role === 'ADMIN_HR' || user.role === 'OWNER';
-  const canApprove = user.role === 'ADMIN_HR' || user.role === 'OWNER';
+  const isOperations =
+    user.role === 'FOREMAN' ||
+    user.role === 'ADMIN_HR' ||
+    user.role === 'OWNER' ||
+    user.role === 'PRODUCER';
+  const canApprove = user.role === 'ADMIN_HR' || user.role === 'OWNER' || user.role === 'PRODUCER';
 
   return (
     <Routes>

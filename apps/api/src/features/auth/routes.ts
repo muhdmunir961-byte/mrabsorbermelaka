@@ -13,7 +13,7 @@ import { buildGoogleAuthUrl, exchangeGoogleCode, requireGoogleConfig } from '../
 import { env } from '../../env.js';
 import { AppError } from '../../errors.js';
 import { parseInput } from '../../validate.js';
-import { loginWithGoogle, pinState, setClockPin } from './service.js';
+import { loginWithGoogle, pinState, setClockPin, verifyAccountPin } from './service.js';
 
 const STATE_COOKIE = 'mr_oauth_state';
 const STATE_TTL_SECONDS = 10 * 60;
@@ -115,6 +115,20 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(request);
     return pinState(user);
   });
+
+  app.post(
+    '/pin/verify',
+    { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } },
+    async (request, reply) => {
+      const user = await currentUser(request);
+      const { pin } = parseInput(
+        z.object({ pin: z.string().regex(/^\d{6}$/) }).strict(),
+        request.body,
+      );
+      await verifyAccountPin(user, pin);
+      return reply.code(204).send();
+    },
+  );
 
   /**
    * Registers the clock-in PIN. Rate limited because a 6-digit PIN is guessable

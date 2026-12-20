@@ -38,8 +38,8 @@ interface PersonSeed {
   fullName: string;
   phone: string;
   identityCardNumber: string;
-  role: 'OWNER' | 'ADMIN_HR' | 'FOREMAN' | 'STAFF';
-  branch: 'MELAKA_UTAMA' | 'AYER_KEROH';
+  role: 'PRODUCER' | 'OWNER' | 'ADMIN_HR' | 'FOREMAN' | 'STAFF';
+  branch: 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG';
   baseSalarySen: number;
   hourlyRateSen: number;
   maritalStatus: string;

@@ -23,6 +23,8 @@ export const EmployeeSummary = z.object({
   branchCode: BranchCode,
   status: EmploymentStatus,
   avatarUrl: z.string().nullable(),
+  phone: MalaysianPhone.optional(),
+  email: z.email().nullable().optional(),
 });
 export type EmployeeSummary = z.infer<typeof EmployeeSummary>;
 

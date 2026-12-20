@@ -8,6 +8,7 @@ const roleLabel: Record<string, string> = {
   FOREMAN: 'Foreman',
   ADMIN_HR: 'Admin / HR',
   OWNER: 'Pemilik',
+  PRODUCER: 'Producer',
 };
 
 export function AppShell() {
@@ -23,8 +24,11 @@ export function AppShell() {
   if (!user) return null;
 
   const canSeeOperations =
-    user.role === 'FOREMAN' || user.role === 'ADMIN_HR' || user.role === 'OWNER';
-  const canApprove = user.role === 'ADMIN_HR' || user.role === 'OWNER';
+    user.role === 'FOREMAN' ||
+    user.role === 'ADMIN_HR' ||
+    user.role === 'OWNER' ||
+    user.role === 'PRODUCER';
+  const canApprove = user.role === 'ADMIN_HR' || user.role === 'OWNER' || user.role === 'PRODUCER';
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     [

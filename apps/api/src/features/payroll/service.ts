@@ -197,7 +197,8 @@ export async function submitRun(id: string): Promise<PayrollRunDetail> {
 }
 
 export async function approveRun(user: SessionUser, id: string): Promise<PayrollRunDetail> {
-  if (user.role !== 'OWNER') throw forbidden('Only the owner can approve payroll');
+  if (user.role !== 'OWNER' && user.role !== 'PRODUCER')
+    throw forbidden('Only the owner or producer can approve payroll');
 
   const run = await repo.findRunById(id);
   if (!run) throw notFound('That payroll run does not exist');
@@ -235,7 +236,8 @@ export async function myPayslips(user: SessionUser) {
 }
 
 export async function markRunPaid(user: SessionUser, id: string): Promise<PayrollRunDetail> {
-  if (user.role !== 'OWNER') throw forbidden('Only the owner can mark payroll as paid');
+  if (user.role !== 'OWNER' && user.role !== 'PRODUCER')
+    throw forbidden('Only the owner or producer can mark payroll as paid');
   const run = await repo.findRunById(id);
   if (!run) throw notFound('That payroll run does not exist');
   if (run.status !== 'APPROVED') throw conflict('Only an approved run can be marked paid');

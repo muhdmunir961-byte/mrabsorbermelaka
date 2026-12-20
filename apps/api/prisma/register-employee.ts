@@ -20,8 +20,8 @@ const arg = (name: string, fallback?: string): string | undefined => {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
 
-const ROLES = ['OWNER', 'ADMIN_HR', 'FOREMAN', 'STAFF'] as const;
-const BRANCHES = ['MELAKA_UTAMA', 'AYER_KEROH'] as const;
+const ROLES = ['PRODUCER', 'OWNER', 'ADMIN_HR', 'FOREMAN', 'STAFF'] as const;
+const BRANCHES = ['MELAKA_UTAMA', 'AYER_KEROH', 'SUNGAI_UDANG'] as const;
 
 const phone = arg('phone');
 const fullName = arg('name');
