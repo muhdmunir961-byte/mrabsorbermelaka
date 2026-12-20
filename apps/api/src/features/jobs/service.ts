@@ -6,6 +6,7 @@ import type {
   JobBoard,
   JobCreateInput,
   JobAssignInput,
+  JobUpdateInput,
 } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound } from '../../errors.js';
@@ -223,4 +224,59 @@ export async function listCustomers() {
     phone: row.phone,
     vehicles: row.vehicles,
   }));
+}
+
+export async function updateJob(
+  user: SessionUser,
+  jobId: string,
+  input: JobUpdateInput,
+): Promise<JobCard> {
+  if (!MANAGER_ROLES.includes(user.role))
+    throw forbidden('Hanya pengurus atau admin boleh ubah job');
+  const job = await repo.findById(jobId);
+  if (!job) throw notFound('That job does not exist');
+  if (job.status === 'COMPLETED' || job.status === 'CANCELLED') {
+    throw conflict('Job yang dah siap atau dibatalkan tidak boleh diedit');
+  }
+  if (input.serviceTypeId) {
+    const svc = await prisma.serviceType.findUnique({ where: { id: input.serviceTypeId } });
+    if (!svc) throw notFound('Jenis servis tidak dijumpai');
+  }
+  // Update customer/vehicle when provided
+  if (input.customerName !== undefined || input.customerPhone !== undefined) {
+    await prisma.customer.update({
+      where: { id: job.vehicle.customer.id },
+      data: {
+        ...(input.customerName !== undefined ? { name: input.customerName } : {}),
+        ...(input.customerPhone !== undefined ? { phone: input.customerPhone } : {}),
+      },
+    });
+  }
+  if (input.plateNumber !== undefined || input.vehicleModel !== undefined) {
+    const plate = input.plateNumber
+      ? input.plateNumber.toUpperCase().replace(/\s+/g, ' ').trim()
+      : job.vehicle.plateNumber;
+    const clash = await prisma.vehicle.findUnique({ where: { plateNumber: plate } });
+    if (clash && clash.id !== job.vehicleId)
+      throw conflict('Nombor plat itu sudah digunakan oleh kenderaan lain');
+    await prisma.vehicle.update({
+      where: { id: job.vehicleId },
+      data: {
+        ...(input.plateNumber !== undefined ? { plateNumber: plate } : {}),
+        ...(input.vehicleModel !== undefined ? { model: input.vehicleModel } : {}),
+      },
+    });
+  }
+  const updated = await repo.update(jobId, {
+    ...(input.serviceTypeId ? { serviceTypeId: input.serviceTypeId } : {}),
+    ...(input.assigneeId !== undefined ? { assigneeId: input.assigneeId } : {}),
+    ...(input.priceSen !== undefined ? { priceSen: input.priceSen } : {}),
+    ...(input.estimatedMinutes !== undefined ? { estimatedMinutes: input.estimatedMinutes } : {}),
+    ...(input.commissionSen !== undefined ? { commissionSen: input.commissionSen } : {}),
+    ...(input.priority !== undefined ? { priority: input.priority } : {}),
+    ...(input.notes !== undefined ? { notes: input.notes } : {}),
+    ...(input.bay !== undefined ? { bay: input.bay } : {}),
+  });
+  await recordAudit({ actor: user, action: 'JOB_UPDATED', entityType: 'Job', entityId: jobId });
+  return toCard(updated);
 }

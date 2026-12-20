@@ -1,10 +1,15 @@
 /* eslint-disable @typescript-eslint/require-await */
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { AppointmentInput, AppointmentStatusInput } from '@mr/shared';
+import { AppointmentInput, AppointmentStatusInput, AppointmentUpdateInput } from '@mr/shared';
 import { currentUser, requireRole, OPERATIONS_ROLES } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { createAppointment, listAppointments, updateAppointmentStatus } from './service.js';
+import {
+  createAppointment,
+  listAppointments,
+  updateAppointment,
+  updateAppointmentStatus,
+} from './service.js';
 
 const AppointmentIdParams = z.object({ appointmentId: z.uuid() }).strict();
 const RangeQuery = z
@@ -25,6 +30,13 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     const user = await requireRole(request, OPERATIONS_ROLES);
     const input = parseInput(AppointmentInput, request.body);
     return reply.code(201).send(await createAppointment(user, input));
+  });
+
+  app.patch('/:appointmentId', async (request) => {
+    const user = await requireRole(request, OPERATIONS_ROLES);
+    const { appointmentId } = parseInput(AppointmentIdParams, request.params);
+    const input = parseInput(AppointmentUpdateInput, request.body);
+    return updateAppointment(user, appointmentId, input);
   });
 
   app.patch('/:appointmentId/status', async (request) => {

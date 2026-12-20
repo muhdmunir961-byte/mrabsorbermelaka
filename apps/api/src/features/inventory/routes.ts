@@ -1,7 +1,12 @@
 /* eslint-disable @typescript-eslint/require-await */
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { InventoryItemInput, PurchaseOrderInput, StockMovementInput } from '@mr/shared';
+import {
+  InventoryItemInput,
+  InventoryItemUpdateInput,
+  PurchaseOrderInput,
+  StockMovementInput,
+} from '@mr/shared';
 import { currentUser, requireRole, OPERATIONS_ROLES } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import {
@@ -12,6 +17,7 @@ import {
   listPurchaseOrders,
   receivePurchaseOrder,
   recordStockMovement,
+  updateInventoryItem,
 } from './service.js';
 
 const ItemIdParams = z.object({ itemId: z.uuid() }).strict();
@@ -27,6 +33,13 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
     const user = await requireRole(request, OPERATIONS_ROLES);
     const input = parseInput(InventoryItemInput, request.body);
     return reply.code(201).send(await createInventoryItem(user, input));
+  });
+
+  app.patch('/items/:itemId', async (request) => {
+    const user = await requireRole(request, OPERATIONS_ROLES);
+    const { itemId } = parseInput(ItemIdParams, request.params);
+    const input = parseInput(InventoryItemUpdateInput, request.body);
+    return updateInventoryItem(user, itemId, input);
   });
 
   app.post('/items/:itemId/movements', async (request, reply) => {

@@ -1,4 +1,4 @@
-import type { AppointmentInput, AppointmentStatusInput } from '@mr/shared';
+import type { AppointmentInput, AppointmentStatusInput, AppointmentUpdateInput } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { prisma } from '../../db.js';
 import { forbidden, notFound } from '../../errors.js';
@@ -98,6 +98,32 @@ export async function updateAppointmentStatus(
     entityType: 'Appointment',
     entityId: appointmentId,
     metadata: { status: input.status },
+  });
+  return toView(row);
+}
+
+export async function updateAppointment(
+  user: SessionUser,
+  appointmentId: string,
+  input: AppointmentUpdateInput,
+) {
+  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Hanya pengurus boleh ubah temujanji');
+  const existing = await prisma.appointment.findUnique({ where: { id: appointmentId } });
+  if (!existing) throw notFound('Temujanji tidak dijumpai');
+  const row = await prisma.appointment.update({
+    where: { id: appointmentId },
+    data: {
+      ...input,
+      ...(input.plateNumber ? { plateNumber: input.plateNumber.toUpperCase() } : {}),
+      ...(input.scheduledAt ? { scheduledAt: new Date(input.scheduledAt) } : {}),
+    },
+    include: { branch: { select: { code: true } } },
+  });
+  await recordAudit({
+    actor: user,
+    action: 'APPOINTMENT_UPDATED',
+    entityType: 'Appointment',
+    entityId: appointmentId,
   });
   return toView(row);
 }

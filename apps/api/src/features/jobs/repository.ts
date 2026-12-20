@@ -66,6 +66,11 @@ export const jobRepository = {
       assigneeId?: string | null;
       bay?: string | null;
       priority?: string;
+      serviceTypeId?: string;
+      priceSen?: number;
+      estimatedMinutes?: number;
+      commissionSen?: number;
+      notes?: string | null;
     },
   ) {
     return prisma.job.update({ where: { id }, data, include: withRelations });

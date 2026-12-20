@@ -1,4 +1,9 @@
-import type { InventoryItemInput, PurchaseOrderInput, StockMovementInput } from '@mr/shared';
+import type {
+  InventoryItemInput,
+  InventoryItemUpdateInput,
+  PurchaseOrderInput,
+  StockMovementInput,
+} from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { prisma } from '../../db.js';
 import { conflict, forbidden, notFound, validationFailed } from '../../errors.js';
@@ -281,4 +286,26 @@ export async function receivePurchaseOrder(user: SessionUser, orderId: string) {
     metadata: { code: order.code },
   });
   return { id: order.id, code: order.code, status: 'RECEIVED' };
+}
+
+export async function updateInventoryItem(
+  user: SessionUser,
+  itemId: string,
+  input: InventoryItemUpdateInput,
+) {
+  assertManager(user);
+  const existing = await prisma.inventoryItem.findUnique({ where: { id: itemId } });
+  if (!existing) throw notFound('Item inventori tidak dijumpai');
+  if (input.sku && input.sku !== existing.sku) {
+    const clash = await prisma.inventoryItem.findUnique({ where: { sku: input.sku } });
+    if (clash) throw conflict('SKU ini sudah wujud');
+  }
+  const updated = await prisma.inventoryItem.update({ where: { id: itemId }, data: input });
+  await recordAudit({
+    actor: user,
+    action: 'INVENTORY_ITEM_UPDATED',
+    entityType: 'InventoryItem',
+    entityId: itemId,
+  });
+  return updated;
 }

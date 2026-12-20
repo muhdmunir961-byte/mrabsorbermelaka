@@ -11,6 +11,7 @@ import {
   EmployeeProfileUpdate,
   EmployeeRenameInput,
   EmploymentStatusInput,
+  EmployeeAdminUpdateInput,
 } from '@mr/shared';
 import { ADMIN_ROLES, currentUser, requireRole } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
@@ -22,6 +23,7 @@ import {
   renameEmployee,
   updateEmployeeEmail,
   updateEmployeeProfile,
+  updateEmployeeAdmin,
 } from './service.js';
 
 const EmployeeIdParams = z.object({ employeeId: z.uuid() }).strict();
@@ -48,6 +50,13 @@ export const employeeRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(request);
     const { employeeId } = parseInput(EmployeeIdParams, request.params);
     return getProfile(user, employeeId);
+  });
+
+  app.patch('/:employeeId/admin', async (request) => {
+    const actor = await requireRole(request, ADMIN_ROLES);
+    const { employeeId } = parseInput(EmployeeIdParams, request.params);
+    const input = parseInput(EmployeeAdminUpdateInput, request.body);
+    return updateEmployeeAdmin(actor, employeeId, input);
   });
 
   app.patch('/:employeeId/status', async (request) => {

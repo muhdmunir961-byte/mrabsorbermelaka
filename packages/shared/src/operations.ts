@@ -155,3 +155,58 @@ export const PasskeyAuthVerifyInput = z
     response: z.unknown(),
   })
   .strict();
+
+export const JobUpdateInput = z
+  .object({
+    plateNumber: z.string().trim().min(2).max(16).optional(),
+    vehicleModel: z.string().trim().min(1).max(80).optional(),
+    customerName: z.string().trim().min(1).max(120).optional(),
+    customerPhone: z.string().trim().max(30).nullable().optional(),
+    serviceTypeId: z.uuid().optional(),
+    assigneeId: z.uuid().nullable().optional(),
+    priceSen: Sen.optional(),
+    estimatedMinutes: z.int().positive().max(1440).optional(),
+    commissionSen: Sen.optional(),
+    priority: z.enum(['NORMAL', 'URGENT']).optional(),
+    notes: z.string().trim().max(500).nullable().optional(),
+    bay: z.string().trim().max(40).nullable().optional(),
+  })
+  .strict();
+export type JobUpdateInput = z.infer<typeof JobUpdateInput>;
+
+export const InventoryItemUpdateInput = z
+  .object({
+    sku: z.string().trim().min(2).max(40).optional(),
+    name: z.string().trim().min(2).max(120).optional(),
+    unit: z.string().trim().min(1).max(20).optional(),
+    minLevel: z.int().nonnegative().optional(),
+  })
+  .strict();
+export type InventoryItemUpdateInput = z.infer<typeof InventoryItemUpdateInput>;
+
+export const AppointmentUpdateInput = z
+  .object({
+    customerName: z.string().trim().min(1).max(120).optional(),
+    phone: z.string().trim().max(30).nullable().optional(),
+    plateNumber: z.string().trim().min(2).max(16).optional(),
+    vehicleModel: z.string().trim().min(1).max(80).optional(),
+    serviceName: z.string().trim().min(1).max(120).optional(),
+    scheduledAt: z.iso.datetime({ offset: true }).optional(),
+    status: z.enum(['BOOKED', 'ARRIVED', 'IN_PROGRESS', 'DONE', 'NO_SHOW', 'CANCELLED']).optional(),
+    bay: z.string().trim().max(40).nullable().optional(),
+    notes: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
+export type AppointmentUpdateInput = z.infer<typeof AppointmentUpdateInput>;
+
+export const EmployeeAdminUpdateInput = z
+  .object({
+    fullName: z.string().trim().min(3).max(120).optional(),
+    phone: z.string().trim().max(30).optional(),
+    email: z.email().max(254).nullable().optional(),
+    role: z.enum(['STAFF', 'FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER']).optional(),
+    branchCode: BranchCode.optional(),
+    status: z.enum(['ACTIVE', 'INVITED', 'SUSPENDED', 'TERMINATED']).optional(),
+  })
+  .strict();
+export type EmployeeAdminUpdateInput = z.infer<typeof EmployeeAdminUpdateInput>;

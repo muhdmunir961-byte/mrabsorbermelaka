@@ -6,7 +6,13 @@
 /* eslint-disable @typescript-eslint/require-await */
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { BranchCode, JobAssignInput, JobCreateInput, JobTransitionInput } from '@mr/shared';
+import {
+  BranchCode,
+  JobAssignInput,
+  JobCreateInput,
+  JobTransitionInput,
+  JobUpdateInput,
+} from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import {
@@ -18,6 +24,7 @@ import {
   listJobs,
   listServiceTypes,
   transitionJob,
+  updateJob,
 } from './service.js';
 
 const JobIdParams = z.object({ jobId: z.uuid() }).strict();
@@ -50,6 +57,13 @@ export const jobRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(request);
     const input = parseInput(JobCreateInput, request.body);
     return reply.code(201).send(await createJob(user, input));
+  });
+
+  app.patch('/:jobId', async (request) => {
+    const user = await currentUser(request);
+    const { jobId } = parseInput(JobIdParams, request.params);
+    const input = parseInput(JobUpdateInput, request.body);
+    return updateJob(user, jobId, input);
   });
 
   app.patch('/:jobId/assign', async (request) => {

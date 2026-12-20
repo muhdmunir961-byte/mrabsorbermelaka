@@ -1,4 +1,5 @@
 import {
+  normalizeMalaysianPhone,
   BranchCode,
   EmploymentStatus,
   LeaveType,
@@ -17,6 +18,7 @@ import { ADMIN_ROLES } from '../../auth/guard.js';
 import { decryptField, blindIndex, encryptField, encryptSen } from '../../crypto/field.js';
 import { conflict, forbidden, notFound, validationFailed } from '../../errors.js';
 import { employeeRepository as repo } from './repository.js';
+import { prisma } from '../../db.js';
 import { recordAudit } from '../audit/service.js';
 
 export async function listDirectory(query: EmployeeDirectoryQuery): Promise<Page<EmployeeSummary>> {
@@ -388,6 +390,87 @@ export async function updateEmployeeProfile(
     entityType: 'Employee',
     entityId: employeeId,
     metadata: { fields: Object.keys(input) },
+  });
+  return updated;
+}
+
+export async function updateEmployeeAdmin(
+  actor: SessionUser,
+  employeeId: string,
+  input: {
+    fullName?: string;
+    phone?: string;
+    email?: string | null;
+    role?: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER';
+    branchCode?: 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG';
+    status?: 'ACTIVE' | 'INVITED' | 'SUSPENDED' | 'TERMINATED';
+  },
+) {
+  const current = await repo.findStatus(employeeId);
+  if (!current) throw notFound('That employee does not exist');
+  assertMayManage(actor, { id: employeeId, role: RoleSchema.parse(current.role) });
+  if (input.role) {
+    assertMayAssignRole(actor, input.role);
+    if (employeeId === actor.employeeId && input.role !== current.role) {
+      throw forbidden('You cannot change your own role');
+    }
+  }
+  let branchId: string | undefined;
+  if (input.branchCode) {
+    const branch = await repo.findBranchByCode(input.branchCode);
+    if (!branch) throw notFound(`Cawangan ${input.branchCode} tidak wujud`);
+    branchId = branch.id;
+  }
+  if (input.email) {
+    const normalized = input.email.toLowerCase();
+    const clash = await repo.findByEmail(normalized);
+    if (clash && clash.id !== employeeId)
+      throw conflict('E-mel ini sudah digunakan oleh pekerja lain');
+  }
+  if (input.phone) {
+    const normalized = normalizeMalaysianPhone(input.phone);
+    if (!/^\+60[0-9]{8,10}$/.test(normalized)) {
+      throw validationFailed([{ path: 'phone', message: 'Nombor telefon tidak sah' }]);
+    }
+    const clash = await repo.findByPhone(normalized);
+    if (clash && clash.id !== employeeId) throw conflict('Nombor telefon ini sudah digunakan');
+    input.phone = normalized;
+  }
+  const updated = await prisma.employee.update({
+    where: { id: employeeId },
+    data: {
+      ...(input.fullName ? { fullName: input.fullName } : {}),
+      ...(input.phone ? { phone: input.phone } : {}),
+      ...(input.email !== undefined
+        ? {
+            email: input.email ? input.email.toLowerCase() : null,
+            ...(input.email === null ? { googleSub: null } : {}),
+          }
+        : {}),
+      ...(input.role ? { role: input.role } : {}),
+      ...(branchId ? { branchId } : {}),
+      ...(input.status ? { status: input.status } : {}),
+    },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      email: true,
+      role: true,
+      status: true,
+      branch: { select: { code: true } },
+    },
+  });
+  await recordAudit({
+    actor,
+    action: 'EMPLOYEE_ADMIN_UPDATED',
+    entityType: 'Employee',
+    entityId: employeeId,
+    metadata: {
+      role: input.role ?? null,
+      branchCode: input.branchCode ?? null,
+      status: input.status ?? null,
+    },
   });
   return updated;
 }
