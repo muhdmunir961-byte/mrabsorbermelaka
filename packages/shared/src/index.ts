@@ -8,4 +8,5 @@ export * from './job.js';
 export * from './leave.js';
 export * from './money.js';
 export * from './notification.js';
+export * from './operations.js';
 export * from './payroll.js';

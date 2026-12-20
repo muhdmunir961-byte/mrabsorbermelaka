@@ -15,6 +15,7 @@ import {
   getRun,
   markRunPaid,
   myPayslips,
+  statutoryReport,
   submitRun,
   updateLine,
 } from './service.js';
@@ -24,6 +25,12 @@ const LineIdParams = z.object({ lineId: z.uuid() }).strict();
 const CreateRunBody = PayrollPeriodQuery;
 
 export const payrollRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/statutory', async (request) => {
+    await requireRole(request, ADMIN_ROLES);
+    const { year, month } = parseInput(PayrollPeriodQuery, request.query);
+    return statutoryReport(year, month);
+  });
+
   app.get('/preview', async (request) => {
     await requireRole(request, ADMIN_ROLES);
     const { year, month } = parseInput(PayrollPeriodQuery, request.query);

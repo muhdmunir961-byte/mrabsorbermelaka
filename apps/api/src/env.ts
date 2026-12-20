@@ -87,6 +87,10 @@ const EnvSchema = z.object({
   APP_BASE_URL: optionalString(z.string().url()),
   /** Optional cookie Domain (e.g. .example.com) so the web and API subdomains share a session. */
   COOKIE_DOMAIN: optionalString(z.string().min(1)),
+  /** WebAuthn passkey RP ID (hostname). Defaults to APP_BASE_URL hostname. */
+  WEBAUTHN_RP_ID: optionalString(z.string().min(1)),
+  /** Comma-separated allowed WebAuthn origins. Defaults to APP_BASE_URL + CORS_ORIGIN. */
+  WEBAUTHN_ORIGIN: optionalString(z.string().min(1)),
   /** Comma-separated Google email domains allowed to sign in (empty allows any). */
   GOOGLE_ALLOWED_DOMAINS: z
     .string()

@@ -2,6 +2,9 @@ import type { AttendanceState, ClockInInput } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound, unauthenticated, validationFailed } from '../../errors.js';
 import { verifyPin } from '../../auth/pin.js';
+import { compareFaces } from '../../face/matcher.js';
+import { faceRepository } from '../face/repository.js';
+import { decryptField } from '../../crypto/field.js';
 import { attendanceRepository as repo, workDateFor } from './repository.js';
 import { recordAudit } from '../audit/service.js';
 
@@ -45,22 +48,30 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
   const existing = await repo.findForDate(employee.id, workDate);
   if (existing?.clockInAt) throw conflict('You have already clocked in today');
 
-  // Face verification is not implemented. Saying so is better than pretending a
-  // camera check happened.
-  if (input.method === 'FACE') {
-    throw validationFailed(
-      [{ path: 'method', message: 'Pengesahan wajah belum tersedia. Guna Kod PIN.' }],
-      'Face verification is not available yet',
-    );
-  }
-
   // Only a foreman or above may record attendance on behalf of someone else.
   if (input.method === 'MANUAL') {
     throw forbidden('Manual attendance must be recorded by a foreman');
   }
 
-  if (!verifyPin(input.pin ?? '', employee.pinHash)) {
-    throw unauthenticated('That PIN is not valid');
+  if (input.method === 'PIN') {
+    if (!verifyPin(input.pin ?? '', employee.pinHash)) {
+      throw unauthenticated('That PIN is not valid');
+    }
+  } else if (input.method === 'FACE') {
+    const enrollment = await faceRepository.find(employee.id);
+    if (!enrollment) {
+      throw validationFailed(
+        [{ path: 'method', message: 'Wajah anda belum didaftarkan. Daftar wajah dahulu.' }],
+        'Face enrolment required',
+      );
+    }
+    const reference = decryptField(enrollment.referenceEnc);
+    const result = await compareFaces(reference, input.faceImage ?? '', undefined);
+    if (!result.faceFound || !result.match) {
+      throw unauthenticated('Wajah tidak sepadan. Cuba lagi atau guna PIN.');
+    }
+  } else {
+    throw validationFailed([{ path: 'method', message: 'Kaedah daftar masuk tidak sah.' }]);
   }
 
   const distance = haversineMeters(
@@ -193,4 +204,40 @@ export async function recordManualAttendance(
     },
   });
   return record;
+}
+
+export async function attendanceRecords(
+  user: SessionUser,
+  query: { from?: string; to?: string; branchCode?: string; employeeId?: string },
+) {
+  const from = query.from ? new Date(`${query.from}T00:00:00.000Z`) : workDateFor();
+  const to = query.to
+    ? new Date(`${query.to}T23:59:59.999Z`)
+    : new Date(from.getTime() + 86_400_000 - 1);
+  const manager =
+    user.role === 'FOREMAN' ||
+    user.role === 'ADMIN_HR' ||
+    user.role === 'OWNER' ||
+    user.role === 'PRODUCER';
+  const employeeId = manager ? query.employeeId : user.employeeId;
+  const rows = await repo.listRecords({
+    from,
+    to,
+    ...(manager && query.branchCode ? { branchCode: query.branchCode } : {}),
+    ...(employeeId ? { employeeId } : {}),
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    employeeId: row.employeeId,
+    employeeName: row.employee.fullName,
+    employeeRole: row.employee.role,
+    branchCode: row.employee.branch.code,
+    workDate: row.workDate.toISOString().slice(0, 10),
+    state: row.state,
+    method: row.method,
+    clockInAt: row.clockInAt ? row.clockInAt.toISOString() : null,
+    clockOutAt: row.clockOutAt ? row.clockOutAt.toISOString() : null,
+    geofenceDistanceM: row.geofenceDistanceM,
+    lateMinutes: row.lateMinutes,
+  }));
 }

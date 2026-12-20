@@ -46,9 +46,11 @@ ENV NODE_ENV=production
 ENV API_HOST=0.0.0.0
 ENV API_PORT=4000
 
-# Chromium is intentionally not installed in this constrained runtime image.
-# Face matching remains lazy and unavailable until a browser is provisioned;
-# the API does not depend on it at startup.
+# Chromium powers server-side face enrolment/verification (attendance Face ID).
+# It is installed from Debian so Playwright can run the face-api models in-page.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium fonts-liberation \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./
@@ -60,6 +62,7 @@ COPY --from=build /app/apps/api/prisma apps/api/prisma
 
 # Uploads are a volume; the image must not assume they are writable state.
 ENV UPLOAD_DIR=/data/uploads
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 RUN mkdir -p /data/uploads && chown -R node:node /data
 
 USER node

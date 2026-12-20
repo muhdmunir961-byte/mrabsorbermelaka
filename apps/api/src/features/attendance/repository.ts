@@ -72,6 +72,28 @@ export const attendanceRepository = {
     return prisma.attendanceRecord.update({ where: { id: recordId }, data: { clockOutAt } });
   },
 
+  listRecords(params: { from: Date; to: Date; branchCode?: string; employeeId?: string }) {
+    return prisma.attendanceRecord.findMany({
+      where: {
+        workDate: { gte: params.from, lte: params.to },
+        ...(params.employeeId ? { employeeId: params.employeeId } : {}),
+        ...(params.branchCode ? { employee: { branch: { code: params.branchCode } } } : {}),
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            role: true,
+            branch: { select: { code: true } },
+          },
+        },
+      },
+      orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }],
+      take: 2000,
+    });
+  },
+
   async countsForDate(workDate: Date, branchId?: string) {
     const [headcount, grouped] = await Promise.all([
       prisma.employee.count({

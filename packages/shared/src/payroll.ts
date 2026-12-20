@@ -14,6 +14,14 @@ export const PayrollLine = z.object({
   commissionSen: Sen,
   deductionsSen: Sen,
   netPaySen: Sen,
+  grossPaySen: Sen,
+  epfEmployeeSen: Sen,
+  epfEmployerSen: Sen,
+  socsoEmployeeSen: Sen,
+  socsoEmployerSen: Sen,
+  eisEmployeeSen: Sen,
+  eisEmployerSen: Sen,
+  pcbSen: Sen,
   /** Set when the line needs a human look before approval. */
   anomaly: z.string().nullable(),
 });
@@ -92,8 +100,51 @@ export const Payslip = z.object({
   commissionSen: Sen,
   deductionsSen: Sen,
   netPaySen: Sen,
+  grossPaySen: Sen,
+  epfEmployeeSen: Sen,
+  epfEmployerSen: Sen,
+  socsoEmployeeSen: Sen,
+  socsoEmployerSen: Sen,
+  eisEmployeeSen: Sen,
+  eisEmployerSen: Sen,
+  pcbSen: Sen,
 });
 export type Payslip = z.infer<typeof Payslip>;
+
+export const StatutoryLine = z.object({
+  employeeId: z.uuid(),
+  fullName: z.string(),
+  roleLabel: z.string(),
+  grossPaySen: Sen,
+  epfEmployeeSen: Sen,
+  epfEmployerSen: Sen,
+  socsoEmployeeSen: Sen,
+  socsoEmployerSen: Sen,
+  eisEmployeeSen: Sen,
+  eisEmployerSen: Sen,
+  pcbSen: Sen,
+  netPaySen: Sen,
+});
+export type StatutoryLine = z.infer<typeof StatutoryLine>;
+
+export const StatutoryReport = z.object({
+  periodYear: z.int().min(2000).max(2100),
+  periodMonth: z.int().min(1).max(12),
+  lines: z.array(StatutoryLine),
+  totals: z.object({
+    grossPaySen: Sen,
+    epfEmployeeSen: Sen,
+    epfEmployerSen: Sen,
+    socsoEmployeeSen: Sen,
+    socsoEmployerSen: Sen,
+    eisEmployeeSen: Sen,
+    eisEmployerSen: Sen,
+    pcbSen: Sen,
+    netPaySen: Sen,
+  }),
+  note: z.string(),
+});
+export type StatutoryReport = z.infer<typeof StatutoryReport>;
 
 export const PayslipList = z.object({ items: z.array(Payslip) });
 export type PayslipList = z.infer<typeof PayslipList>;

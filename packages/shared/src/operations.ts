@@ -1,0 +1,157 @@
+import { z } from 'zod';
+import { BranchCode } from './enums.js';
+import { Sen } from './money.js';
+
+/** -------- Jobs, customers and vehicles -------- */
+
+export const JobCreateInput = z
+  .object({
+    branchCode: BranchCode,
+    plateNumber: z.string().trim().min(2).max(16),
+    vehicleModel: z.string().trim().min(1).max(80),
+    customerName: z.string().trim().min(1).max(120),
+    customerPhone: z.string().trim().max(30).optional(),
+    serviceTypeId: z.uuid(),
+    assigneeId: z.uuid().nullable().optional(),
+    priceSen: Sen.default(0),
+    estimatedMinutes: z.int().positive().max(1440).optional(),
+    commissionSen: Sen.optional(),
+    priority: z.enum(['NORMAL', 'URGENT']).default('NORMAL'),
+    notes: z.string().trim().max(500).optional(),
+    bay: z.string().trim().max(40).optional(),
+  })
+  .strict();
+export type JobCreateInput = z.infer<typeof JobCreateInput>;
+
+export const JobAssignInput = z
+  .object({
+    assigneeId: z.uuid().nullable(),
+    bay: z.string().trim().max(40).nullable().optional(),
+  })
+  .strict();
+export type JobAssignInput = z.infer<typeof JobAssignInput>;
+
+export const ServiceTypeItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  defaultMinutes: z.int().positive(),
+  defaultCommissionSen: Sen,
+});
+export type ServiceTypeItem = z.infer<typeof ServiceTypeItem>;
+
+export const AppointmentInput = z
+  .object({
+    branchCode: BranchCode,
+    customerName: z.string().trim().min(1).max(120),
+    phone: z.string().trim().max(30).optional(),
+    plateNumber: z.string().trim().min(2).max(16),
+    vehicleModel: z.string().trim().min(1).max(80),
+    serviceName: z.string().trim().min(1).max(120),
+    scheduledAt: z.iso.datetime({ offset: true }),
+    bay: z.string().trim().max(40).optional(),
+    notes: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type AppointmentInput = z.infer<typeof AppointmentInput>;
+
+export const AppointmentStatusInput = z
+  .object({
+    status: z.enum(['BOOKED', 'ARRIVED', 'IN_PROGRESS', 'DONE', 'NO_SHOW', 'CANCELLED']),
+  })
+  .strict();
+export type AppointmentStatusInput = z.infer<typeof AppointmentStatusInput>;
+
+/** -------- Inventory, stock and purchase orders -------- */
+
+export const InventoryItemInput = z
+  .object({
+    sku: z.string().trim().min(2).max(40),
+    name: z.string().trim().min(2).max(120),
+    unit: z.string().trim().min(1).max(20).default('set'),
+    minLevel: z.int().nonnegative().default(0),
+    opening: z.record(z.string(), z.int().nonnegative()).optional(),
+  })
+  .strict();
+export type InventoryItemInput = z.infer<typeof InventoryItemInput>;
+
+export const StockMovementInput = z
+  .object({
+    branchCode: BranchCode,
+    delta: z.int().min(-100_000).max(100_000),
+    reason: z.enum(['USE', 'RECEIVE', 'ADJUST', 'TRANSFER_IN', 'TRANSFER_OUT', 'COUNT']),
+    note: z.string().trim().max(300).optional(),
+  })
+  .strict()
+  .refine((value) => value.delta !== 0, { message: 'Delta cannot be zero', path: ['delta'] });
+export type StockMovementInput = z.infer<typeof StockMovementInput>;
+
+export const PurchaseOrderLineInput = z
+  .object({
+    itemId: z.uuid(),
+    quantity: z.int().positive().max(100_000),
+    unitCostSen: Sen,
+  })
+  .strict();
+
+export const PurchaseOrderInput = z
+  .object({
+    branchCode: BranchCode,
+    supplierName: z.string().trim().min(2).max(120),
+    notes: z.string().trim().max(500).optional(),
+    lines: z.array(PurchaseOrderLineInput).min(1).max(100),
+  })
+  .strict();
+export type PurchaseOrderInput = z.infer<typeof PurchaseOrderInput>;
+
+/** -------- Customer ratings -------- */
+
+export const RatingTokenInput = z
+  .object({
+    expiresInDays: z.int().min(1).max(30).default(7),
+  })
+  .strict();
+export type RatingTokenInput = z.infer<typeof RatingTokenInput>;
+
+export const RatingSubmitInput = z
+  .object({
+    overallScore: z.int().min(1).max(5),
+    mechanicScore: z.int().min(1).max(5),
+    timeScore: z.int().min(1).max(5),
+    cleanlinessScore: z.int().min(1).max(5),
+    valueScore: z.int().min(1).max(5),
+    comment: z.string().trim().max(1000).optional(),
+    customerName: z.string().trim().max(120).optional(),
+    phone: z.string().trim().max(30).optional(),
+  })
+  .strict();
+export type RatingSubmitInput = z.infer<typeof RatingSubmitInput>;
+
+export const RatingFollowUpInput = z
+  .object({
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type RatingFollowUpInput = z.infer<typeof RatingFollowUpInput>;
+
+/** -------- Settings -------- */
+
+export const SettingInput = z
+  .object({
+    value: z.string().max(4000),
+  })
+  .strict();
+export type SettingInput = z.infer<typeof SettingInput>;
+
+/** -------- Passkeys / WebAuthn (Face ID / fingerprint) -------- */
+
+export const PasskeyRegisterVerifyInput = z
+  .object({
+    response: z.unknown(),
+    deviceName: z.string().trim().max(80).optional(),
+  })
+  .strict();
+export const PasskeyAuthVerifyInput = z
+  .object({
+    response: z.unknown(),
+  })
+  .strict();

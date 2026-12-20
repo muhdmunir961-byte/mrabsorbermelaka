@@ -6,8 +6,11 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { ClockInInput, ManualAttendanceInput } from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
+import { BranchCode } from '@mr/shared';
+import { z } from 'zod';
 import { parseInput } from '../../validate.js';
 import {
+  attendanceRecords,
   clockIn,
   clockOut,
   myClockContext,
@@ -17,7 +20,7 @@ import {
 } from './service.js';
 
 export const attendanceRoutes: FastifyPluginAsync = async (app) => {
-  app.post('/clock-in', async (request, reply) => {
+  app.post('/clock-in', { bodyLimit: 4_500_000 }, async (request, reply) => {
     const user = await currentUser(request);
     const input = parseInput(ClockInInput, request.body);
     const record = await clockIn(user, input);
@@ -49,5 +52,21 @@ export const attendanceRoutes: FastifyPluginAsync = async (app) => {
   app.get('/context', async (request) => {
     const user = await currentUser(request);
     return myClockContext(user);
+  });
+
+  app.get('/records', async (request) => {
+    const user = await currentUser(request);
+    const query = parseInput(
+      z
+        .object({
+          from: z.iso.date().optional(),
+          to: z.iso.date().optional(),
+          branchCode: BranchCode.optional(),
+          employeeId: z.uuid().optional(),
+        })
+        .strict(),
+      request.query,
+    );
+    return { items: await attendanceRecords(user, query) };
   });
 };

@@ -25,11 +25,21 @@ export const ClockInInput = z
       .string()
       .regex(/^\d{6}$/, 'PIN is six digits')
       .optional(),
+    /** Only required when method is FACE: a base64 JPEG/PNG data URL. */
+    faceImage: z
+      .string()
+      .max(4_000_000, 'Imej terlalu besar')
+      .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/, 'Format imej tidak sah')
+      .optional(),
   })
   .strict()
   .refine((value) => value.method !== 'PIN' || value.pin !== undefined, {
     message: 'A PIN is required when clocking in by PIN',
     path: ['pin'],
+  })
+  .refine((value) => value.method !== 'FACE' || value.faceImage !== undefined, {
+    message: 'Gambar wajah diperlukan untuk daftar masuk Face ID',
+    path: ['faceImage'],
   });
 export type ClockInInput = z.infer<typeof ClockInInput>;
 

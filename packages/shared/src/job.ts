@@ -13,6 +13,15 @@ export const JobCard = z.object({
   progressPct: z.int().min(0).max(100),
   assigneeId: z.uuid().nullable(),
   startedAt: z.iso.datetime({ offset: true }).nullable(),
+  completedAt: z.iso.datetime({ offset: true }).nullable(),
+  branchCode: z.string(),
+  customerId: z.string(),
+  customerName: z.string(),
+  customerPhone: z.string().nullable(),
+  priceSen: Sen,
+  priority: z.string(),
+  notes: z.string().nullable(),
+  bay: z.string().nullable(),
 });
 export type JobCard = z.infer<typeof JobCard>;
 

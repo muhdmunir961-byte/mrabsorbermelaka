@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { UploadMetadata } from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { listMine, readDocument, removeDocument, upload } from './service.js';
+import { listAll, listMine, readDocument, removeDocument, upload } from './service.js';
 
 const DocumentIdParams = z.object({ documentId: z.uuid() }).strict();
 
@@ -46,6 +46,11 @@ export const documentRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async (request) => {
     const user = await currentUser(request);
     return listMine(user);
+  });
+
+  app.get('/all', async (request) => {
+    const user = await currentUser(request);
+    return { items: await listAll(user) };
   });
 
   app.get('/:documentId', async (request, reply) => {

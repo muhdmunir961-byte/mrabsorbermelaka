@@ -1,7 +1,15 @@
 import { JobStatus } from '@mr/shared';
-import type { JobCard, JobTransitionInput, JobBoard } from '@mr/shared';
+import { ensureRatingTokenForJob } from '../ratings/service.js';
+import type {
+  JobCard,
+  JobTransitionInput,
+  JobBoard,
+  JobCreateInput,
+  JobAssignInput,
+} from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound } from '../../errors.js';
+import { prisma } from '../../db.js';
 import { jobRepository as repo, type JobRow } from './repository.js';
 import { recordAudit } from '../audit/service.js';
 
@@ -13,6 +21,8 @@ const ALLOWED_TRANSITIONS: Record<string, readonly string[]> = {
   COMPLETED: [],
   CANCELLED: [],
 };
+
+const MANAGER_ROLES: readonly string[] = ['FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER'];
 
 function toCard(row: JobRow): JobCard {
   return {
@@ -26,6 +36,15 @@ function toCard(row: JobRow): JobCard {
     progressPct: row.progressPct,
     assigneeId: row.assigneeId,
     startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    branchCode: row.branch.code,
+    customerId: row.vehicle.customer.id,
+    customerName: row.vehicle.customer.name,
+    customerPhone: row.vehicle.customer.phone,
+    priceSen: row.priceSen,
+    priority: row.priority,
+    notes: row.notes,
+    bay: row.bay,
   };
 }
 
@@ -43,6 +62,91 @@ export async function getBoard(branchCode?: string): Promise<JobBoard> {
   };
 }
 
+export async function listJobs(branchCode?: string): Promise<JobCard[]> {
+  const rows = await repo.listAll(branchCode);
+  return rows.map(toCard);
+}
+
+export async function createJob(user: SessionUser, input: JobCreateInput): Promise<JobCard> {
+  if (!MANAGER_ROLES.includes(user.role))
+    throw forbidden('Hanya pengurus atau admin boleh cipta job');
+  const [branch, service] = await Promise.all([
+    prisma.branch.findUnique({ where: { code: input.branchCode } }),
+    prisma.serviceType.findUnique({ where: { id: input.serviceTypeId } }),
+  ]);
+  if (!branch) throw notFound('Cawangan tidak dijumpai');
+  if (!service) throw notFound('Jenis servis tidak dijumpai');
+
+  const plate = input.plateNumber.toUpperCase().replace(/\s+/g, ' ').trim();
+  const existingVehicle = await prisma.vehicle.findUnique({ where: { plateNumber: plate } });
+  let customerId: string;
+  if (existingVehicle) {
+    const customer = await prisma.customer.update({
+      where: { id: existingVehicle.customerId },
+      data: { name: input.customerName, phone: input.customerPhone ?? null },
+    });
+    customerId = customer.id;
+  } else {
+    const customer = await prisma.customer.create({
+      data: { name: input.customerName, phone: input.customerPhone ?? null },
+    });
+    customerId = customer.id;
+  }
+  const vehicle = await prisma.vehicle.upsert({
+    where: { plateNumber: plate },
+    update: { model: input.vehicleModel, customerId },
+    create: { plateNumber: plate, model: input.vehicleModel, customerId },
+  });
+
+  const row = await repo.create({
+    branchId: branch.id,
+    vehicleId: vehicle.id,
+    serviceTypeId: service.id,
+    assigneeId: input.assigneeId ?? null,
+    priceSen: input.priceSen,
+    commissionSen: input.commissionSen ?? service.defaultCommissionSen,
+    estimatedMinutes: input.estimatedMinutes ?? service.defaultMinutes,
+    priority: input.priority,
+    notes: input.notes ?? null,
+    bay: input.bay ?? null,
+  });
+
+  await recordAudit({
+    actor: user,
+    action: 'JOB_CREATED',
+    entityType: 'Job',
+    entityId: row.id,
+    metadata: { plate, service: service.name },
+  });
+  return toCard(row);
+}
+
+export async function assignJob(
+  user: SessionUser,
+  jobId: string,
+  input: JobAssignInput,
+): Promise<JobCard> {
+  if (!MANAGER_ROLES.includes(user.role))
+    throw forbidden('Hanya pengurus atau admin boleh agih job');
+  const job = await repo.findById(jobId);
+  if (!job) throw notFound('That job does not exist');
+  if (job.status === 'COMPLETED' || job.status === 'CANCELLED') {
+    throw conflict('Job yang dah siap atau dibatalkan tidak boleh diagih semula');
+  }
+  const updated = await repo.update(jobId, {
+    assigneeId: input.assigneeId,
+    ...(input.bay !== undefined ? { bay: input.bay } : {}),
+  });
+  await recordAudit({
+    actor: user,
+    action: 'JOB_ASSIGNED',
+    entityType: 'Job',
+    entityId: jobId,
+    metadata: { assigneeId: input.assigneeId },
+  });
+  return toCard(updated);
+}
+
 export async function transitionJob(user: SessionUser, jobId: string, input: JobTransitionInput) {
   const job = await repo.findById(jobId);
   if (!job) throw notFound('That job does not exist');
@@ -53,11 +157,7 @@ export async function transitionJob(user: SessionUser, jobId: string, input: Job
   }
 
   // A mechanic may only move their own work; foremen and above may move any.
-  const isManager =
-    user.role === 'FOREMAN' ||
-    user.role === 'ADMIN_HR' ||
-    user.role === 'OWNER' ||
-    user.role === 'PRODUCER';
+  const isManager = MANAGER_ROLES.includes(user.role);
   if (!isManager && job.assigneeId !== user.employeeId) {
     throw forbidden('That job is assigned to another mechanic');
   }
@@ -82,6 +182,16 @@ export async function transitionJob(user: SessionUser, jobId: string, input: Job
     entityId: jobId,
     metadata: { from: job.status, to: input.status },
   });
+  if (input.status === 'COMPLETED') {
+    try {
+      await ensureRatingTokenForJob(jobId, user.employeeId);
+    } catch (error) {
+      console.warn(
+        '[jobs] rating token creation failed',
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
   return toCard(updated);
 }
 
@@ -89,4 +199,28 @@ export async function commissionToday(user: SessionUser, now = new Date()): Prom
   const startOfDay = new Date(now);
   startOfDay.setUTCHours(0, 0, 0, 0);
   return repo.commissionSince(user.employeeId, startOfDay);
+}
+
+export async function listServiceTypes() {
+  const rows = await prisma.serviceType.findMany({ orderBy: { name: 'asc' } });
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    defaultMinutes: row.defaultMinutes,
+    defaultCommissionSen: row.defaultCommissionSen,
+  }));
+}
+
+export async function listCustomers() {
+  const rows = await prisma.customer.findMany({
+    include: { vehicles: { select: { id: true, plateNumber: true, model: true } } },
+    orderBy: { name: 'asc' },
+    take: 200,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    vehicles: row.vehicles,
+  }));
 }

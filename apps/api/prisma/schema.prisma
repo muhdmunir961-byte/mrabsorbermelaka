@@ -19,9 +19,13 @@ model Branch {
   geofenceRadiusM Int
   createdAt       DateTime @default(now())
 
-  employees     Employee[]
-  jobs          Job[]
-  announcements Announcement[]
+  employees      Employee[]
+  jobs           Job[]
+  announcements  Announcement[]
+  stockLevels    StockLevel[]
+  stockMovements StockMovement[]
+  purchaseOrders PurchaseOrder[]
+  appointments   Appointment[]
 }
 
 model Employee {
@@ -50,9 +54,9 @@ model Employee {
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
-  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch         Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
   attendance     AttendanceRecord[]
-  jobsAssigned   Job[]          @relation("JobAssignee")
+  jobsAssigned   Job[]               @relation("JobAssignee")
   leaveRequests  LeaveRequest[]
   leaveBalances  LeaveBalance[]
   attachments    Attachment[]
@@ -60,6 +64,7 @@ model Employee {
   announcements  Announcement[]
   payrollLines   PayrollLine[]
   faceEnrollment FaceEnrollment?
+  passkeys       PasskeyCredential[]
 
   @@index([branchId, status])
   @@index([role])
@@ -115,14 +120,20 @@ model Job {
   progressPct      Int       @default(0)
   commissionSen    Int
   estimatedMinutes Int
+  priceSen         Int       @default(0)
+  priority         String    @default("NORMAL")
+  notes            String?
+  bay              String?
   startedAt        DateTime?
   completedAt      DateTime?
   createdAt        DateTime  @default(now())
 
-  branch      Branch      @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  serviceType ServiceType @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
-  assignee    Employee?   @relation("JobAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  branch       Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  vehicle      Vehicle          @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  serviceType  ServiceType      @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
+  assignee     Employee?        @relation("JobAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  ratingTokens RatingToken[]
+  ratings      CustomerRating[]
 
   @@index([branchId, status])
   @@index([assigneeId, status])
@@ -210,15 +221,23 @@ model PayrollRun {
 }
 
 model PayrollLine {
-  id            String  @id @default(uuid())
-  runId         String
-  employeeId    String
-  baseSalarySen Int
-  overtimeHours Float
-  commissionSen Int
-  deductionsSen Int
-  netPaySen     Int
-  anomaly       String?
+  id               String  @id @default(uuid())
+  runId            String
+  employeeId       String
+  baseSalarySen    Int
+  overtimeHours    Float
+  commissionSen    Int
+  deductionsSen    Int
+  netPaySen        Int
+  grossPaySen      Int     @default(0)
+  epfEmployeeSen   Int     @default(0)
+  epfEmployerSen   Int     @default(0)
+  socsoEmployeeSen Int     @default(0)
+  socsoEmployerSen Int     @default(0)
+  eisEmployeeSen   Int     @default(0)
+  eisEmployerSen   Int     @default(0)
+  pcbSen           Int     @default(0)
+  anomaly          String?
 
   run      PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   employee Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
@@ -268,4 +287,166 @@ model AuditEvent {
   @@index([createdAt])
   @@index([actorId, createdAt])
   @@index([entityType, entityId])
+}
+
+model PasskeyCredential {
+  id           String    @id @default(uuid())
+  employeeId   String
+  credentialId String    @unique
+  publicKey    String
+  counter      Int       @default(0)
+  transports   String?
+  deviceName   String?
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+}
+
+model PasskeyChallenge {
+  id         String   @id @default(uuid())
+  challenge  String   @unique
+  employeeId String?
+  purpose    String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+model InventoryItem {
+  id        String   @id @default(uuid())
+  sku       String   @unique
+  name      String
+  unit      String   @default("set")
+  minLevel  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  levels    StockLevel[]
+  movements StockMovement[]
+  poLines   PurchaseOrderLine[]
+}
+
+model StockLevel {
+  id       String @id @default(uuid())
+  itemId   String
+  branchId String
+  quantity Int    @default(0)
+
+  item   InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  branch Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, branchId])
+  @@index([branchId])
+}
+
+model StockMovement {
+  id        String   @id @default(uuid())
+  itemId    String
+  branchId  String
+  delta     Int
+  reason    String
+  note      String?
+  actorId   String?
+  createdAt DateTime @default(now())
+
+  item   InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  branch Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([itemId, createdAt])
+}
+
+model PurchaseOrder {
+  id           String    @id @default(uuid())
+  code         String    @unique
+  status       String    @default("DRAFT")
+  supplierName String
+  branchId     String
+  totalSen     Int       @default(0)
+  notes        String?
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  receivedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  branch Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  lines  PurchaseOrderLine[]
+}
+
+model PurchaseOrderLine {
+  id          String @id @default(uuid())
+  orderId     String
+  itemId      String
+  quantity    Int
+  unitCostSen Int
+
+  order PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item  InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+}
+
+model RatingToken {
+  id          String   @id @default(uuid())
+  jobId       String
+  tokenHash   String   @unique
+  state       String   @default("ACTIVE")
+  expiresAt   DateTime
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  job    Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  rating CustomerRating?
+
+  @@index([jobId])
+}
+
+model CustomerRating {
+  id               String    @id @default(uuid())
+  jobId            String
+  tokenId          String    @unique
+  overallScore     Int
+  mechanicScore    Int
+  timeScore        Int
+  cleanlinessScore Int
+  valueScore       Int
+  comment          String?
+  customerName     String?
+  phone            String?
+  contactedAt      DateTime?
+  followUpNote     String?
+  createdAt        DateTime  @default(now())
+
+  job   Job         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  token RatingToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([createdAt])
+}
+
+model Appointment {
+  id           String   @id @default(uuid())
+  branchId     String
+  customerName String
+  phone        String?
+  plateNumber  String
+  vehicleModel String
+  serviceName  String
+  scheduledAt  DateTime
+  status       String   @default("BOOKED")
+  bay          String?
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@index([scheduledAt])
+  @@index([branchId])
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }

@@ -13,6 +13,11 @@ import { toErrorDetails } from './validate.js';
 import { analyticsRoutes } from './features/analytics/routes.js';
 import { auditRoutes } from './features/audit/routes.js';
 import { branchRoutes } from './features/branches/routes.js';
+import { ratingRoutes } from './features/ratings/routes.js';
+import { inventoryRoutes } from './features/inventory/routes.js';
+import { appointmentRoutes } from './features/appointments/routes.js';
+import { passkeyRoutes } from './features/passkeys/routes.js';
+import { settingRoutes } from './features/settings/routes.js';
 import { notificationRoutes } from './features/notifications/routes.js';
 import { authRoutes } from './features/auth/routes.js';
 import { documentRoutes } from './features/documents/routes.js';
@@ -157,6 +162,11 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(notificationRoutes);
       await scope.register(auditRoutes, { prefix: '/audit' });
       await scope.register(branchRoutes, { prefix: '/branches' });
+      await scope.register(ratingRoutes, { prefix: '/ratings' });
+      await scope.register(inventoryRoutes, { prefix: '/inventory' });
+      await scope.register(appointmentRoutes, { prefix: '/appointments' });
+      await scope.register(passkeyRoutes, { prefix: '/passkeys' });
+      await scope.register(settingRoutes, { prefix: '/settings' });
     },
     { prefix: '/api/v1' },
   );

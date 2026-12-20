@@ -60,6 +60,14 @@ export const payrollRepository = {
       commissionSen: number;
       deductionsSen: number;
       netPaySen: number;
+      grossPaySen: number;
+      epfEmployeeSen: number;
+      epfEmployerSen: number;
+      socsoEmployeeSen: number;
+      socsoEmployerSen: number;
+      eisEmployeeSen: number;
+      eisEmployerSen: number;
+      pcbSen: number;
       anomaly: string | null;
     }[],
   ) {
@@ -80,6 +88,14 @@ export const payrollRepository = {
       overtimeHours: number;
       deductionsSen: number;
       netPaySen: number;
+      grossPaySen: number;
+      epfEmployeeSen: number;
+      epfEmployerSen: number;
+      socsoEmployeeSen: number;
+      socsoEmployerSen: number;
+      eisEmployeeSen: number;
+      eisEmployerSen: number;
+      pcbSen: number;
       anomaly: string | null;
     },
   ) {

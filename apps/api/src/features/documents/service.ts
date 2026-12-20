@@ -3,6 +3,7 @@ import type { SessionUser } from '../../auth/session.js';
 import { forbidden, notFound, validationFailed } from '../../errors.js';
 import { newStorageKey, storage } from '../../storage/documents.js';
 import { documentRepository as repo } from './repository.js';
+import { prisma } from '../../db.js';
 import { recordAudit } from '../audit/service.js';
 
 /**
@@ -136,4 +137,25 @@ export async function removeDocument(user: SessionUser, documentId: string): Pro
     entityType: 'Attachment',
     entityId: documentId,
   });
+}
+
+/** Admin vault listing: metadata only, never file contents. */
+export async function listAll(user: SessionUser) {
+  if (user.role !== 'ADMIN_HR' && user.role !== 'OWNER' && user.role !== 'PRODUCER') {
+    throw forbidden('Hanya admin/HR atau pemilik boleh lihat semua dokumen');
+  }
+  const rows = await prisma.attachment.findMany({
+    include: { employee: { select: { id: true, fullName: true, role: true } } },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    employeeId: row.employeeId,
+    employeeName: row.employee.fullName,
+    kind: row.kind,
+    mimeType: row.mimeType,
+    sizeBytes: row.sizeBytes,
+    createdAt: row.createdAt.toISOString(),
+  }));
 }

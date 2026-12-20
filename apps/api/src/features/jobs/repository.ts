@@ -2,8 +2,15 @@ import type { JobStatus } from '@mr/shared';
 import { prisma } from '../../db.js';
 
 const withRelations = {
-  vehicle: { select: { plateNumber: true, model: true } },
+  vehicle: {
+    select: {
+      plateNumber: true,
+      model: true,
+      customer: { select: { id: true, name: true, phone: true } },
+    },
+  },
   serviceType: { select: { name: true } },
+  branch: { select: { code: true } },
 } as const;
 
 export type JobRow = Awaited<ReturnType<typeof jobRepository.listByStatus>>[number];
@@ -17,7 +24,16 @@ export const jobRepository = {
       },
       include: withRelations,
       orderBy: { createdAt: 'asc' },
-      take: 50,
+      take: 100,
+    });
+  },
+
+  listAll(branchCode?: string) {
+    return prisma.job.findMany({
+      where: branchCode ? { branch: { code: branchCode } } : {},
+      include: withRelations,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
     });
   },
 
@@ -25,9 +41,32 @@ export const jobRepository = {
     return prisma.job.findUnique({ where: { id }, include: withRelations });
   },
 
+  create(data: {
+    branchId: string;
+    vehicleId: string;
+    serviceTypeId: string;
+    assigneeId: string | null;
+    priceSen: number;
+    commissionSen: number;
+    estimatedMinutes: number;
+    priority: string;
+    notes: string | null;
+    bay: string | null;
+  }) {
+    return prisma.job.create({ data, include: withRelations });
+  },
+
   update(
     id: string,
-    data: { status?: JobStatus; progressPct?: number; startedAt?: Date; completedAt?: Date },
+    data: {
+      status?: JobStatus;
+      progressPct?: number;
+      startedAt?: Date;
+      completedAt?: Date;
+      assigneeId?: string | null;
+      bay?: string | null;
+      priority?: string;
+    },
   ) {
     return prisma.job.update({ where: { id }, data, include: withRelations });
   },

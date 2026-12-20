@@ -1,0 +1,103 @@
+import type { AppointmentInput, AppointmentStatusInput } from '@mr/shared';
+import type { SessionUser } from '../../auth/session.js';
+import { prisma } from '../../db.js';
+import { forbidden, notFound } from '../../errors.js';
+import { recordAudit } from '../audit/service.js';
+
+const MANAGER_ROLES: readonly string[] = ['FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER'];
+
+function toView(row: {
+  id: string;
+  customerName: string;
+  phone: string | null;
+  plateNumber: string;
+  vehicleModel: string;
+  serviceName: string;
+  scheduledAt: Date;
+  status: string;
+  bay: string | null;
+  notes: string | null;
+  branch: { code: string };
+}) {
+  return {
+    id: row.id,
+    customerName: row.customerName,
+    phone: row.phone,
+    plateNumber: row.plateNumber,
+    vehicleModel: row.vehicleModel,
+    serviceName: row.serviceName,
+    scheduledAt: row.scheduledAt.toISOString(),
+    status: row.status,
+    bay: row.bay,
+    notes: row.notes,
+    branchCode: row.branch.code,
+  };
+}
+
+export async function listAppointments(from?: string, to?: string) {
+  const rows = await prisma.appointment.findMany({
+    where:
+      from || to
+        ? {
+            scheduledAt: {
+              ...(from ? { gte: new Date(from) } : {}),
+              ...(to ? { lte: new Date(to) } : {}),
+            },
+          }
+        : {},
+    include: { branch: { select: { code: true } } },
+    orderBy: { scheduledAt: 'asc' },
+    take: 200,
+  });
+  return rows.map(toView);
+}
+
+export async function createAppointment(user: SessionUser, input: AppointmentInput) {
+  const branch = await prisma.branch.findUnique({ where: { code: input.branchCode } });
+  if (!branch) throw notFound('Cawangan tidak dijumpai');
+  const row = await prisma.appointment.create({
+    data: {
+      branchId: branch.id,
+      customerName: input.customerName,
+      phone: input.phone ?? null,
+      plateNumber: input.plateNumber.toUpperCase(),
+      vehicleModel: input.vehicleModel,
+      serviceName: input.serviceName,
+      scheduledAt: new Date(input.scheduledAt),
+      bay: input.bay ?? null,
+      notes: input.notes ?? null,
+    },
+    include: { branch: { select: { code: true } } },
+  });
+  await recordAudit({
+    actor: user,
+    action: 'APPOINTMENT_CREATED',
+    entityType: 'Appointment',
+    entityId: row.id,
+    metadata: { plate: row.plateNumber, branch: input.branchCode },
+  });
+  return toView(row);
+}
+
+export async function updateAppointmentStatus(
+  user: SessionUser,
+  appointmentId: string,
+  input: AppointmentStatusInput,
+) {
+  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Hanya pengurus boleh ubah temujanji');
+  const existing = await prisma.appointment.findUnique({ where: { id: appointmentId } });
+  if (!existing) throw notFound('Temujanji tidak dijumpai');
+  const row = await prisma.appointment.update({
+    where: { id: appointmentId },
+    data: { status: input.status },
+    include: { branch: { select: { code: true } } },
+  });
+  await recordAudit({
+    actor: user,
+    action: 'APPOINTMENT_STATUS',
+    entityType: 'Appointment',
+    entityId: appointmentId,
+    metadata: { status: input.status },
+  });
+  return toView(row);
+}
