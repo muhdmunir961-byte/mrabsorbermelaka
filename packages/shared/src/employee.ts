@@ -109,7 +109,7 @@ export type EmploymentStatusInput = z.infer<typeof EmploymentStatusInput>;
 
 export const EmployeeCreateInput = z
   .object({
-    phone: MalaysianPhone,
+    phone: MalaysianPhone.optional(),
     fullName: z.string().trim().min(3, 'Nama terlalu pendek').max(120),
     email: z.email().max(254).nullable().optional(),
     role: Role,
