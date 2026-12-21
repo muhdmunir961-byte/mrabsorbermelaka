@@ -3,8 +3,9 @@ import type { SessionUser } from '../../auth/session.js';
 import { decryptField, encryptField } from '../../crypto/field.js';
 import { env } from '../../env.js';
 import { conflict, notFound, validationFailed } from '../../errors.js';
-import { compareFaces } from '../../face/matcher.js';
+import { describeFace, matchEnrollment } from '../../face/matcher.js';
 import { faceRepository as repo } from './repository.js';
+import { recordAudit } from '../audit/service.js';
 
 /** A data URL carrying a JPEG or PNG, capped so a request cannot blow up memory. */
 export const FaceImage = z
@@ -39,8 +40,8 @@ export async function status(user: SessionUser): Promise<EnrollmentStatus> {
  * face is on file.
  */
 export async function enroll(user: SessionUser, input: EnrollInput): Promise<EnrollmentStatus> {
-  const check = await compareFaces(input.image, input.image, env.FACE_MATCH_THRESHOLD);
-  if (!check.faceFound) {
+  const described = await describeFace(input.image);
+  if (!described.faceFound || !described.descriptor) {
     throw validationFailed([
       {
         path: 'image',
@@ -49,17 +50,39 @@ export async function enroll(user: SessionUser, input: EnrollInput): Promise<Enr
     ]);
   }
 
+  // Store the encrypted 128-d face structure (descriptor) and the encrypted
+  // reference photo. Verification only decrypts the descriptor; the raw photo
+  // is never sent back to the browser.
   await repo.upsert(
     user.employeeId,
     encryptField(input.image),
-    encryptField(JSON.stringify({ image: input.image })),
+    encryptField(
+      JSON.stringify({
+        version: 2,
+        model: 'face-api-tiny-128',
+        descriptor: described.descriptor,
+      }),
+    ),
   );
+
+  await recordAudit({
+    actor: user,
+    action: 'FACE_ENROLLED',
+    entityType: 'FaceEnrollment',
+    entityId: user.employeeId,
+  });
 
   return status(user);
 }
 
 export async function unenroll(user: SessionUser): Promise<{ enrolled: boolean }> {
   await repo.remove(user.employeeId);
+  await recordAudit({
+    actor: user,
+    action: 'FACE_UNENROLLED',
+    entityType: 'FaceEnrollment',
+    entityId: user.employeeId,
+  });
   return { enrolled: false };
 }
 
@@ -81,8 +104,8 @@ export async function verify(user: SessionUser, input: VerifyInput): Promise<Ver
     throw conflict('Wajah anda belum didaftarkan. Daftar wajah dahulu.');
   }
 
-  const reference = decryptField(row.referenceEnc);
-  const result = await compareFaces(reference, input.image, env.FACE_MATCH_THRESHOLD);
+  const stored = decryptField(row.descriptorEnc);
+  const result = await matchEnrollment(stored, input.image, env.FACE_MATCH_THRESHOLD);
 
   if (!result.faceFound) {
     return {

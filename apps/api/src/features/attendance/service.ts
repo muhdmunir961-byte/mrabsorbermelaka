@@ -2,7 +2,7 @@ import type { AttendanceState, ClockInInput } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound, unauthenticated, validationFailed } from '../../errors.js';
 import { verifyPin } from '../../auth/pin.js';
-import { compareFaces } from '../../face/matcher.js';
+import { matchEnrollment } from '../../face/matcher.js';
 import { faceRepository } from '../face/repository.js';
 import { decryptField } from '../../crypto/field.js';
 import { attendanceRepository as repo, workDateFor } from './repository.js';
@@ -65,8 +65,8 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
         'Face enrolment required',
       );
     }
-    const reference = decryptField(enrollment.referenceEnc);
-    const result = await compareFaces(reference, input.faceImage ?? '', undefined);
+    const stored = decryptField(enrollment.descriptorEnc);
+    const result = await matchEnrollment(stored, input.faceImage ?? '', undefined);
     if (!result.faceFound || !result.match) {
       throw unauthenticated('Wajah tidak sepadan. Cuba lagi atau guna PIN.');
     }

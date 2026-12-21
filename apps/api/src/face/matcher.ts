@@ -73,6 +73,45 @@ window.faceCompare = async (reference, capture, threshold) => {
   if (!a || !b) return { distance: null };
   return { distance: faceapi.euclideanDistance(a, b) };
 };
+
+// Extract the 128-d face descriptor only (used for enrolment so the DB can
+// store the encrypted descriptor instead of re-detecting on every check).
+window.faceDescribe = async (src) => {
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('image load failed'));
+    el.src = src;
+  });
+  const result = await faceapi
+    .detectSingleFace(img, options)
+    .withFaceLandmarks()
+    .withFaceDescriptor();
+  if (!result) return { descriptor: null };
+  return { descriptor: Array.from(result.descriptor) };
+};
+
+// Compare a stored descriptor against a live capture without touching the
+// stored reference photo.
+window.faceCompareDescriptor = async (descriptor, capture) => {
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('image load failed'));
+    el.src = capture;
+  });
+  const result = await faceapi
+    .detectSingleFace(img, options)
+    .withFaceLandmarks()
+    .withFaceDescriptor();
+  if (!result) return { distance: null };
+  const live = Array.from(result.descriptor);
+  const stored = Array.from(descriptor);
+  if (stored.length !== live.length) return { distance: null };
+  return { distance: faceapi.euclideanDistance(stored, live) };
+};
 window.ready = true;
 </script>`);
         return;
@@ -126,6 +165,88 @@ async function getMatcher(): Promise<Matcher> {
     });
   }
   return matcherPromise;
+}
+
+export interface FaceDescribeResult {
+  faceFound: boolean;
+  descriptor: number[] | null;
+}
+
+/** Extracts the 128-float face descriptor from a data URL image. */
+export async function describeFace(dataUrl: string): Promise<FaceDescribeResult> {
+  const matcher = await getMatcher();
+  const outcome = await matcher.page.evaluate(
+    (src) =>
+      (
+        window as unknown as {
+          faceDescribe: (s: string) => Promise<{ descriptor: number[] | null }>;
+        }
+      ).faceDescribe(src),
+    dataUrl,
+  );
+  if (!outcome.descriptor || outcome.descriptor.length !== 128) {
+    return { faceFound: false, descriptor: null };
+  }
+  return { faceFound: true, descriptor: outcome.descriptor };
+}
+
+export interface StoredFaceData {
+  version?: number;
+  descriptor?: number[];
+  image?: string;
+}
+
+/**
+ * Compares a live capture with the encrypted payload stored at enrolment.
+ * New enrolments hold the 128-d descriptor; legacy rows held the reference
+ * image, which is still supported.
+ */
+export async function matchEnrollment(
+  storedPlaintext: string,
+  captureDataUrl: string,
+  threshold = 0.45,
+): Promise<FaceMatchResult> {
+  let parsed: StoredFaceData | null = null;
+  try {
+    parsed = JSON.parse(storedPlaintext) as StoredFaceData;
+  } catch {
+    // Malformed / legacy plain text: fall through to image comparison.
+  }
+  if (parsed && Array.isArray(parsed.descriptor) && parsed.descriptor.length === 128) {
+    const matcher = await getMatcher();
+    const outcome = await matcher.page.evaluate(
+      (args) =>
+        (
+          window as unknown as {
+            faceCompareDescriptor: (
+              d: number[],
+              c: string,
+            ) => Promise<{ distance: number | null }>;
+          }
+        ).faceCompareDescriptor(args.descriptor, args.capture),
+      { descriptor: parsed.descriptor, capture: captureDataUrl },
+    );
+    if (outcome.distance === null) {
+      return {
+        faceFound: false,
+        descriptorsFound: 0,
+        distance: null,
+        threshold,
+        match: false,
+        detectionScore: null,
+      };
+    }
+    return {
+      faceFound: true,
+      descriptorsFound: 1,
+      distance: Number(outcome.distance.toFixed(4)),
+      threshold,
+      match: outcome.distance <= threshold,
+      detectionScore: null,
+    };
+  }
+  const reference = parsed && typeof parsed.image === 'string' ? parsed.image : storedPlaintext;
+  return compareFaces(reference, captureDataUrl, threshold);
 }
 
 export interface FaceMatchResult {
