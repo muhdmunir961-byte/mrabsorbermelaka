@@ -182,7 +182,8 @@ export const sessionCookieOptions = {
   sameSite: 'lax' as const,
   secure: env.NODE_ENV === 'production',
   path: '/',
-  maxAge: MAX_AGE_SECONDS,
+  // Session cookie (no Max-Age/Expires): closing the browser clears it.
+  // Server-side idle timeout and absolute expiry still apply as a second layer.
 };
 
 /** Options for clearing the cookie: domain/path/secure must match the original. */
