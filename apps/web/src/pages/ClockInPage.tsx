@@ -15,7 +15,7 @@ const MyRecordSchema = z
   .object({
     id: z.uuid(),
     state: z.enum(['PRESENT', 'LATE', 'ON_MC', 'ABSENT', 'LEAVE']),
-    method: z.enum(['FACE', 'PIN', 'MANUAL']),
+    method: z.enum(['FACE', 'PIN', 'MANUAL', 'BIOMETRIC']),
     clockInAt: z.string().nullable(),
     clockOutAt: z.string().nullable(),
     lateMinutes: z.int(),

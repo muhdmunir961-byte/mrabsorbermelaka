@@ -324,6 +324,19 @@ export async function verifyLogin(rawResponse: unknown) {
   return { employeeId: employee.id, fullName: employee.fullName, role: employee.role };
 }
 
+/**
+ * Verifies a WebAuthn assertion for attendance clock-in using the device's
+ * built-in Face ID / fingerprint. Reuses the UNLOCK challenge purpose and
+ * requires the credential to belong to the signed-in employee.
+ */
+export async function verifyBiometricForClockIn(
+  user: SessionUser,
+  rawResponse: unknown,
+): Promise<{ credentialId: string }> {
+  const credential = await verifyAssertion(rawResponse, 'UNLOCK', user.employeeId);
+  return { credentialId: credential.id };
+}
+
 export async function verifyUnlock(user: SessionUser, rawResponse: unknown) {
   const credential = await verifyAssertion(rawResponse, 'UNLOCK', user.employeeId);
   await recordAudit({

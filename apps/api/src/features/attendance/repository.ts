@@ -53,7 +53,7 @@ export const attendanceRepository = {
     employeeId: string;
     workDate: Date;
     state: AttendanceState;
-    method: 'FACE' | 'PIN' | 'MANUAL';
+    method: 'FACE' | 'PIN' | 'MANUAL' | 'BIOMETRIC';
     clockInAt: Date | null;
     geofenceDistanceM: number | null;
     lateMinutes: number;

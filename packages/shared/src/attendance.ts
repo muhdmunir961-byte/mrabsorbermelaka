@@ -31,6 +31,8 @@ export const ClockInInput = z
       .max(4_000_000, 'Imej terlalu besar')
       .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/, 'Format imej tidak sah')
       .optional(),
+    /** Only required when method is BIOMETRIC: WebAuthn assertion from device Face ID / fingerprint. */
+    passkeyResponse: z.unknown().optional(),
   })
   .strict()
   .refine((value) => value.method !== 'PIN' || value.pin !== undefined, {
@@ -40,6 +42,10 @@ export const ClockInInput = z
   .refine((value) => value.method !== 'FACE' || value.faceImage !== undefined, {
     message: 'Gambar wajah diperlukan untuk daftar masuk Face ID',
     path: ['faceImage'],
+  })
+  .refine((value) => value.method !== 'BIOMETRIC' || value.passkeyResponse !== undefined, {
+    message: 'Pengesahan Face ID / cap jari peranti diperlukan',
+    path: ['passkeyResponse'],
   });
 export type ClockInInput = z.infer<typeof ClockInInput>;
 

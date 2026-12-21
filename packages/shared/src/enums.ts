@@ -23,7 +23,7 @@ export const AttendanceState = z.enum(ATTENDANCE_STATE);
 export type AttendanceState = z.infer<typeof AttendanceState>;
 
 /** How an attendance record was captured. PIN and MANUAL need an approver. */
-export const CLOCK_METHOD = ['FACE', 'PIN', 'MANUAL'] as const;
+export const CLOCK_METHOD = ['FACE', 'PIN', 'MANUAL', 'BIOMETRIC'] as const;
 export const ClockMethod = z.enum(CLOCK_METHOD);
 export type ClockMethod = z.infer<typeof ClockMethod>;
 

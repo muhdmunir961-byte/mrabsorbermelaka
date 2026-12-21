@@ -7,6 +7,7 @@ import { faceRepository } from '../face/repository.js';
 import { decryptField } from '../../crypto/field.js';
 import { attendanceRepository as repo, workDateFor } from './repository.js';
 import { recordAudit } from '../audit/service.js';
+import { verifyBiometricForClockIn } from '../passkeys/service.js';
 
 /** The workshop opens at 09:00 in Melaka; anything after that is late. */
 const SHIFT_START_MINUTES = 9 * 60;
@@ -57,6 +58,8 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
     if (!verifyPin(input.pin ?? '', employee.pinHash)) {
       throw unauthenticated('That PIN is not valid');
     }
+  } else if (input.method === 'BIOMETRIC') {
+    await verifyBiometricForClockIn(user, input.passkeyResponse);
   } else if (input.method === 'FACE') {
     const enrollment = await faceRepository.find(employee.id);
     if (!enrollment) {
