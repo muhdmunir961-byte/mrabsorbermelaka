@@ -85,10 +85,13 @@ export async function beginRegistration(user: SessionUser) {
     userDisplayName: employee.fullName,
     userID: new TextEncoder().encode(employee.id),
     attestationType: 'none',
+    timeout: 180_000,
+    // Do not pin authenticatorAttachment: on Android, "platform" combined with
+    // residentKey "required" can time out with NotAllowedError when Chrome
+    // routes the passkey through Google Password Manager / screen lock.
     authenticatorSelection: {
-      residentKey: 'required',
+      residentKey: 'preferred',
       userVerification: 'required',
-      authenticatorAttachment: 'platform',
     },
     excludeCredentials: existing.map((cred) => ({
       id: cred.credentialId,
@@ -189,7 +192,7 @@ export async function beginLogin() {
   const options = await generateAuthenticationOptions({
     rpID,
     userVerification: 'required',
-    timeout: 60_000,
+    timeout: 180_000,
   });
   await prisma.passkeyChallenge.create({
     data: {
@@ -210,6 +213,7 @@ export async function beginUnlock(user: SessionUser) {
   const options = await generateAuthenticationOptions({
     rpID,
     userVerification: 'required',
+    timeout: 180_000,
     allowCredentials: creds.length
       ? creds.map((c) => ({
           id: c.credentialId,
