@@ -13,7 +13,7 @@ import type {
   EmploymentStatusInput,
   Page,
 } from '@mr/shared';
-import type { SessionUser } from '../../auth/session.js';
+import { revokeAllSessions, type SessionUser } from '../../auth/session.js';
 import { ADMIN_ROLES } from '../../auth/guard.js';
 import { decryptField, blindIndex, encryptField, encryptSen } from '../../crypto/field.js';
 import { conflict, forbidden, notFound, validationFailed } from '../../errors.js';
@@ -182,6 +182,9 @@ export async function changeEmploymentStatus(
   const fromStatus = current.status === 'INVITED' ? 'INVITED' : 'ACTIVE';
   const changed = await repo.changeStatus(employeeId, fromStatus, nextStatus);
   if (!changed) throw conflict('That employee changed status a moment ago; reload and retry');
+
+  // Suspension/termination ends every active session immediately.
+  await revokeAllSessions(employeeId);
 
   await recordAudit({
     actor: approver,
@@ -461,6 +464,13 @@ export async function updateEmployeeAdmin(
       branch: { select: { code: true } },
     },
   });
+  // Security: deactivation/termination or role change must immediately end
+  // existing sessions, not wait up to 12 hours for the token to expire.
+  if (input.status && input.status !== 'ACTIVE' && input.status !== 'INVITED') {
+    await revokeAllSessions(employeeId);
+  } else if (input.role) {
+    await revokeAllSessions(employeeId);
+  }
   await recordAudit({
     actor,
     action: 'EMPLOYEE_ADMIN_UPDATED',

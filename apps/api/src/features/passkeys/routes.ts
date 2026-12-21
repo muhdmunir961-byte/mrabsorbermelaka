@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { Role } from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
-import { SESSION_COOKIE, encodeSession, sessionCookieOptions } from '../../auth/session.js';
+import { SESSION_COOKIE, createSession, revokeAllSessions, sessionCookieOptions } from '../../auth/session.js';
 import { parseInput } from '../../validate.js';
 import { PasskeyAuthVerifyInput, PasskeyRegisterVerifyInput } from '@mr/shared';
 import {
@@ -56,11 +56,14 @@ export const passkeyRoutes: FastifyPluginAsync = async (app) => {
       const employee = await verifyLogin(input.response);
       const role = Role.safeParse(employee.role);
       if (!role.success) throw new Error('invalid role');
-      const token = encodeSession({
-        employeeId: employee.employeeId,
-        role: role.data,
-        fullName: employee.fullName,
-      });
+      const token = await createSession(
+        {
+          employeeId: employee.employeeId,
+          role: role.data,
+          fullName: employee.fullName,
+        },
+        { ip: request.ip, userAgent: request.headers['user-agent'] },
+      );
       reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions);
       return { employeeId: employee.employeeId, role: role.data, fullName: employee.fullName };
     },
@@ -76,5 +79,11 @@ export const passkeyRoutes: FastifyPluginAsync = async (app) => {
     const input = parseInput(PasskeyAuthVerifyInput, request.body);
     await verifyUnlock(user, input.response);
     return reply.code(204).send();
+  });
+
+  app.delete('/sessions', async (request, reply) => {
+    const user = await currentUser(request);
+    await revokeAllSessions(user.employeeId, user.sessionId);
+    return reply.code(200).send({ revoked: true });
   });
 };

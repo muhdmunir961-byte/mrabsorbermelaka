@@ -112,6 +112,7 @@ export async function loginWithGoogle(identity: GoogleIdentity): Promise<Session
   });
 
   return {
+    sessionId: '',
     employeeId: employee.id,
     role: role.data,
     fullName: employee.fullName,

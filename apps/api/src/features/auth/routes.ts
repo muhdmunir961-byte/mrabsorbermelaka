@@ -8,7 +8,15 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { PinSetupInput } from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
-import { SESSION_COOKIE, encodeSession, sessionCookieOptions } from '../../auth/session.js';
+import {
+  SESSION_COOKIE,
+  clearSessionCookieOptions,
+  createSession,
+  revokeAllSessions,
+  revokeSession,
+  sessionCookieOptions,
+} from '../../auth/session.js';
+import { recordAudit } from '../audit/service.js';
 import { buildGoogleAuthUrl, exchangeGoogleCode, requireGoogleConfig } from '../../auth/google.js';
 import { env } from '../../env.js';
 import { AppError } from '../../errors.js';
@@ -67,7 +75,12 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const query = parseInput(GoogleCallbackQuery, request.query);
     const rawCookie = request.cookies[STATE_COOKIE];
     const unsigned = rawCookie ? request.unsignCookie(rawCookie) : null;
-    reply.clearCookie(STATE_COOKIE, { path: '/' });
+    reply.clearCookie(STATE_COOKIE, {
+      path: '/',
+      ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+      sameSite: 'lax',
+      secure: env.NODE_ENV === 'production',
+    });
 
     if (query.error || !query.code || !query.state) return loginRedirect(reply, 'cancelled');
     if (!unsigned?.valid) return loginRedirect(reply, 'state');
@@ -86,11 +99,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         return loginRedirect(reply, 'nonce');
       }
       const user = await loginWithGoogle(identity);
-      const token = encodeSession({
-        employeeId: user.employeeId,
-        role: user.role,
-        fullName: user.fullName,
-      });
+      const token = await createSession(
+        { employeeId: user.employeeId, role: user.role, fullName: user.fullName },
+        { ip: request.ip, userAgent: request.headers['user-agent'] },
+      );
       reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions);
       const base = env.APP_BASE_URL ?? '/';
       return reply.redirect(base);
@@ -101,8 +113,87 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
-  app.post('/logout', async (_request, reply) => {
-    return reply.clearCookie(SESSION_COOKIE, { path: '/' }).code(204).send();
+  app.post('/logout', async (request, reply) => {
+    const raw = request.cookies[SESSION_COOKIE];
+    if (raw) {
+      // Best-effort: decode the signed payload so the server row is revoked even
+      // if the cookie is already expired. A failed decode simply clears cookie.
+      try {
+        const { decodeSession } = await import('../../auth/session.js');
+        const decoded = decodeSession(raw);
+        if (decoded) {
+          await revokeSession(decoded.sessionId);
+          await recordAudit({
+            actor: { employeeId: decoded.employeeId, fullName: decoded.fullName },
+            action: 'LOGOUT',
+            entityType: 'Session',
+            entityId: decoded.sessionId,
+          });
+        }
+      } catch {
+        // ignore malformed token
+      }
+    }
+    return reply
+      .clearCookie(SESSION_COOKIE, clearSessionCookieOptions)
+      .header('clear-site-data', '"cache", "storage"')
+      .code(204)
+      .send();
+  });
+
+  app.post('/logout-all', async (request, reply) => {
+    const user = await currentUser(request);
+    const count = await revokeAllSessions(user.employeeId);
+    await recordAudit({
+      actor: user,
+      action: 'LOGOUT_ALL',
+      entityType: 'Session',
+      entityId: user.employeeId,
+      metadata: { revoked: count },
+    });
+    return reply
+      .clearCookie(SESSION_COOKIE, clearSessionCookieOptions)
+      .header('clear-site-data', '"cache", "storage"')
+      .code(204)
+      .send();
+  });
+
+  app.get('/sessions', async (request) => {
+    const user = await currentUser(request);
+    const { prisma } = await import('../../db.js');
+    const rows = await prisma.session.findMany({
+      where: { employeeId: user.employeeId, revokedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, userAgent: true },
+    });
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        current: r.id === user.sessionId,
+        createdAt: r.createdAt.toISOString(),
+        lastSeenAt: r.lastSeenAt.toISOString(),
+        expiresAt: r.expiresAt.toISOString(),
+        device: r.userAgent ?? 'Peranti',
+      })),
+    };
+  });
+
+  app.delete('/sessions/:sessionId', async (request, reply) => {
+    const user = await currentUser(request);
+    const { sessionId } = parseInput(
+      z.object({ sessionId: z.uuid() }).strict(),
+      request.params,
+    );
+    const { prisma } = await import('../../db.js');
+    const row = await prisma.session.findUnique({ where: { id: sessionId } });
+    if (!row || row.employeeId !== user.employeeId) {
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Sesi tidak dijumpai' } });
+    }
+    await revokeSession(sessionId);
+    if (sessionId === user.sessionId) {
+      reply.clearCookie(SESSION_COOKIE, clearSessionCookieOptions);
+    }
+    return reply.code(204).send();
   });
 
   app.get('/me', async (request) => {
@@ -141,6 +232,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const user = await currentUser(request);
       const input = parseInput(PinSetupInput, request.body);
       await setClockPin(user, input);
+      // A PIN change logs out every other device; the current session stays.
+      await revokeAllSessions(user.employeeId, user.sessionId);
       return reply.code(204).send();
     },
   );

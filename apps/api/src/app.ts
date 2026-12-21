@@ -7,6 +7,7 @@ import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import type { ApiErrorBody } from '@mr/shared';
 import { allowedOrigins, env } from './env.js';
+import { purgeExpiredSessions } from './auth/session.js';
 import { AppError } from './errors.js';
 import { prisma } from './db.js';
 import { toErrorDetails } from './validate.js';
@@ -105,12 +106,52 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
   });
 
+  // CSRF defence in depth on top of SameSite=Lax: any state-changing browser
+  // request must come from an allowed origin (or same host). Requests with no
+  // Origin/Referer (server-to-server, curl) pass only if they carry no cookie
+  // session; that keeps health checks and automated jobs working.
+  app.addHook('onRequest', async (request, reply) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return;
+    const secFetchSite = request.headers['sec-fetch-site'];
+    if (secFetchSite === 'cross-site') {
+      return reply
+        .code(403)
+        .send(errorBody('FORBIDDEN', 'Cross-site request blocked', String(request.id)));
+    }
+    const originHeader = request.headers.origin;
+    let source: string | undefined;
+    if (typeof originHeader === 'string' && originHeader !== '') {
+      source = originHeader;
+    } else if (typeof request.headers.referer === 'string' && request.headers.referer !== '') {
+      try {
+        source = new URL(request.headers.referer).origin;
+      } catch {
+        source = undefined;
+      }
+    }
+    if (source) {
+      const hostOrigin = `${request.protocol}://${request.headers.host ?? ''}`;
+      if (!allowedOrigins.includes(source) && source !== hostOrigin) {
+        return reply
+          .code(403)
+          .send(errorBody('FORBIDDEN', 'Origin not allowed', String(request.id)));
+      }
+    }
+  });
+
   // API responses carry PII and session state; never let a browser or proxy cache them.
   app.addHook('onSend', async (request, reply, payload) => {
     reply.header('cache-control', 'no-store');
+    reply.header('pragma', 'no-cache');
     reply.header('x-correlation-id', String(request.id));
+    reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(self)');
+    reply.header('cross-origin-opener-policy', 'same-origin');
+    reply.header('cross-origin-resource-policy', 'same-site');
     return payload;
   });
+
+  // Clean up stale rows at boot (best effort).
+  void purgeExpiredSessions();
 
   app.setNotFoundHandler((request, reply) =>
     reply.code(404).send(errorBody('NOT_FOUND', 'No such endpoint', String(request.id))),

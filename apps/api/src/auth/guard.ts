@@ -2,15 +2,16 @@ import type { FastifyRequest } from 'fastify';
 import { Role } from '@mr/shared';
 import { prisma } from '../db.js';
 import { forbidden, unauthenticated } from '../errors.js';
-import { SESSION_COOKIE, decodeSession, type SessionUser } from './session.js';
+import { SESSION_COOKIE, verifySessionToken, type SessionUser } from './session.js';
 
 /**
- * Read and verify the session on every protected request, then re-check the
- * employee in the database so a suspended/terminated account loses access
+ * Read and verify the session on every protected request. The token is checked
+ * against the server-side Session row (revocation, idle timeout, absolute expiry)
+ * and the employee is re-read so a suspended/terminated account loses access
  * immediately instead of keeping a 12-hour token alive.
  */
 export async function currentUser(request: FastifyRequest): Promise<SessionUser> {
-  const session = decodeSession(request.cookies[SESSION_COOKIE]);
+  const session = await verifySessionToken(request.cookies[SESSION_COOKIE]);
   if (!session) throw unauthenticated();
 
   const row = await prisma.employee.findUnique({
@@ -23,6 +24,7 @@ export async function currentUser(request: FastifyRequest): Promise<SessionUser>
   if (!role.success) throw unauthenticated();
 
   return {
+    sessionId: session.sessionId,
     employeeId: row.id,
     role: role.data,
     fullName: row.fullName,

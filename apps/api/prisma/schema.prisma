@@ -65,9 +65,28 @@ model Employee {
   payrollLines   PayrollLine[]
   faceEnrollment FaceEnrollment?
   passkeys       PasskeyCredential[]
+  sessions       Session[]
 
   @@index([branchId, status])
   @@index([role])
+}
+
+
+model Session {
+  id         String    @id @default(uuid())
+  employeeId String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  lastSeenAt DateTime  @default(now())
+  revokedAt  DateTime?
+  ipHash     String?
+  userAgent  String?
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([expiresAt])
 }
 
 model FaceEnrollment {
