@@ -55,6 +55,77 @@ export async function saveAiConfig(
   return getAiConfig(user);
 }
 
+export interface AiModelsInput {
+  baseUrl?: string;
+  apiKey?: string;
+}
+
+export async function listAiModels(
+  user: SessionUser,
+  input: AiModelsInput,
+): Promise<{ models: string[]; baseUrl: string }> {
+  if (user.role !== 'PRODUCER') {
+    throw forbidden('Hanya PRODUCER boleh cari model AI');
+  }
+  const [storedBaseUrl, storedApiKey] = await Promise.all([
+    readSetting('ai.baseUrl'),
+    readSetting('ai.apiKey'),
+  ]);
+  const baseUrl = (input.baseUrl?.trim() || storedBaseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const apiKey = input.apiKey?.trim() || storedApiKey;
+  if (!apiKey) {
+    throw forbidden('Masukkan API key dahulu sebelum cari model');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw forbidden('Base URL tidak sah');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw forbidden('Base URL mesti bermula dengan http:// atau https://');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/models`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+    });
+  } catch {
+    clearTimeout(timer);
+    throw new Error('Tidak dapat hubungi provider AI. Semak Base URL dan rangkaian.');
+  }
+  clearTimeout(timer);
+  const data = (await res.json().catch(() => null)) as {
+    data?: { id?: string }[];
+    models?: ({ id?: string; name?: string } | string)[];
+    error?: { message?: string };
+  } | null;
+  if (!res.ok) {
+    throw new Error(data?.error?.message ?? `Provider AI pulangkan ralat (${res.status})`);
+  }
+  const rawList: string[] = [];
+  if (Array.isArray(data?.data)) {
+    for (const m of data.data) if (m?.id) rawList.push(String(m.id));
+  } else if (Array.isArray(data?.models)) {
+    for (const m of data.models) {
+      if (typeof m === 'string') rawList.push(m);
+      else if (m?.id) rawList.push(String(m.id));
+      else if (m?.name) rawList.push(String(m.name));
+    }
+  }
+  const models = [...new Set(rawList.map((m) => m.trim()).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  if (!models.length) {
+    throw new Error('Provider tidak pulangkan sebarang model dari /models');
+  }
+  return { models, baseUrl };
+}
+
 export async function aiChat(
   _user: SessionUser,
   input: { message: string; history?: { role: 'user' | 'assistant'; content: string }[] },

@@ -3,13 +3,20 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { aiChat, getAiConfig, saveAiConfig } from './service.js';
+import { aiChat, getAiConfig, listAiModels, saveAiConfig } from './service.js';
 
 const SaveConfigInput = z
   .object({
     provider: z.string().trim().min(1).max(60).optional(),
     baseUrl: z.string().url().max(300).optional(),
     model: z.string().trim().min(1).max(120).optional(),
+    apiKey: z.string().trim().min(1).max(400).optional(),
+  })
+  .strict();
+
+const ModelsInput = z
+  .object({
+    baseUrl: z.string().trim().min(1).max(300).optional(),
     apiKey: z.string().trim().min(1).max(400).optional(),
   })
   .strict();
@@ -42,6 +49,16 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     const input = parseInput(SaveConfigInput, request.body);
     return saveAiConfig(user, input);
   });
+
+  app.post(
+    '/models',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = await currentUser(request);
+      const input = parseInput(ModelsInput, request.body);
+      return listAiModels(user, input);
+    },
+  );
 
   app.post(
     '/chat',
