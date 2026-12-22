@@ -19,6 +19,14 @@ export type EnrollInput = z.infer<typeof EnrollInput>;
 export const VerifyInput = z.object({ image: FaceImage }).strict();
 export type VerifyInput = z.infer<typeof VerifyInput>;
 
+export const CheckInput = z.object({ image: FaceImage }).strict();
+export type CheckInput = z.infer<typeof CheckInput>;
+
+/** How far the face centre may drift from the middle of the oval. */
+const MAX_CENTER_OFFSET = 0.18;
+/** Minimum face height relative to the frame. */
+const MIN_FACE_SIZE = 0.16;
+
 export interface EnrollmentStatus {
   enrolled: boolean;
   enrolledAt: string | null;
@@ -39,6 +47,46 @@ export async function status(user: SessionUser): Promise<EnrollmentStatus> {
  * is what comparisons actually use; the photo exists so an admin can see whose
  * face is on file.
  */
+export interface FaceCheckResult {
+  faceFound: boolean;
+  centered: boolean;
+  message: string;
+  centerOffsetX: number | null;
+  centerOffsetY: number | null;
+  sizeRatio: number | null;
+}
+
+/** Checks a capture before showing the preview / saving: face present and centred. */
+export async function checkFace(_user: SessionUser, input: CheckInput): Promise<FaceCheckResult> {
+  const described = await describeFace(input.image);
+  if (!described.faceFound || !described.descriptor) {
+    return {
+      faceFound: false,
+      centered: false,
+      message: 'Tiada wajah dikesan. Pastikan wajah dalam oval dan pencahayaan cukup.',
+      centerOffsetX: null,
+      centerOffsetY: null,
+      sizeRatio: null,
+    };
+  }
+  const offX = described.centerOffsetX ?? 1;
+  const offY = described.centerOffsetY ?? 1;
+  const size = described.sizeRatio ?? 0;
+  const centered = offX <= MAX_CENTER_OFFSET && offY <= MAX_CENTER_OFFSET && size >= MIN_FACE_SIZE;
+  return {
+    faceFound: true,
+    centered,
+    message: centered
+      ? 'Wajah dikesan di tengah oval.'
+      : size < MIN_FACE_SIZE
+        ? 'Wajah terlalu kecil. Dekatkan sedikit ke kamera dan letak wajah di tengah oval.'
+        : 'Wajah tidak di tengah. Letakkan wajah betul-betul dalam oval dan cuba lagi.',
+    centerOffsetX: offX,
+    centerOffsetY: offY,
+    sizeRatio: size,
+  };
+}
+
 export async function enroll(user: SessionUser, input: EnrollInput): Promise<EnrollmentStatus> {
   const described = await describeFace(input.image);
   if (!described.faceFound || !described.descriptor) {
@@ -46,6 +94,20 @@ export async function enroll(user: SessionUser, input: EnrollInput): Promise<Enr
       {
         path: 'image',
         message: 'Tiada wajah dikesan. Ambil gambar semula dengan pencahayaan yang cukup.',
+      },
+    ]);
+  }
+  const offX = described.centerOffsetX ?? 1;
+  const offY = described.centerOffsetY ?? 1;
+  const size = described.sizeRatio ?? 0;
+  if (offX > MAX_CENTER_OFFSET || offY > MAX_CENTER_OFFSET || size < MIN_FACE_SIZE) {
+    throw validationFailed([
+      {
+        path: 'image',
+        message:
+          size < MIN_FACE_SIZE
+            ? 'Wajah terlalu kecil. Dekatkan ke kamera dan letak wajah di tengah oval.'
+            : 'Wajah tidak di tengah. Letakkan wajah betul-betul dalam oval dan cuba lagi.',
       },
     ]);
   }

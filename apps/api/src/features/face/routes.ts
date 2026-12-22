@@ -6,7 +6,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { EnrollInput, VerifyInput, enroll, status, unenroll, verify } from './service.js';
+import { CheckInput, EnrollInput, VerifyInput, checkFace, enroll, status, unenroll, verify } from './service.js';
 
 export const faceRoutes: FastifyPluginAsync = async (app) => {
   app.get('/status', async (request) => {
@@ -22,6 +22,16 @@ export const faceRoutes: FastifyPluginAsync = async (app) => {
       const user = await currentUser(request);
       const input = parseInput(EnrollInput, request.body);
       return enroll(user, input);
+    },
+  );
+
+  app.post(
+    '/check',
+    { bodyLimit: 4_500_000, config: { rateLimit: { max: 40, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = await currentUser(request);
+      const input = parseInput(CheckInput, request.body);
+      return checkFace(user, input);
     },
   );
 

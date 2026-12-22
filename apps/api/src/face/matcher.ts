@@ -89,7 +89,13 @@ window.faceDescribe = async (src) => {
     .withFaceLandmarks()
     .withFaceDescriptor();
   if (!result) return { descriptor: null };
-  return { descriptor: Array.from(result.descriptor) };
+  const b = result.detection.box;
+  return {
+    descriptor: Array.from(result.descriptor),
+    box: { x: b.x, y: b.y, width: b.width, height: b.height },
+    imageWidth: img.naturalWidth || img.width,
+    imageHeight: img.naturalHeight || img.height,
+  };
 };
 
 // Compare a stored descriptor against a live capture without touching the
@@ -170,24 +176,60 @@ async function getMatcher(): Promise<Matcher> {
 export interface FaceDescribeResult {
   faceFound: boolean;
   descriptor: number[] | null;
+  /** Face box in pixels, when a face was found. */
+  box: { x: number; y: number; width: number; height: number } | null;
+  imageWidth: number;
+  imageHeight: number;
+  /** 0 = dead centre, 1 = at the edge. Null when no face. */
+  centerOffsetX: number | null;
+  centerOffsetY: number | null;
+  /** Face box height relative to the image height. */
+  sizeRatio: number | null;
 }
 
-/** Extracts the 128-float face descriptor from a data URL image. */
+/** Extracts the 128-float face descriptor plus box metadata from a data URL image. */
 export async function describeFace(dataUrl: string): Promise<FaceDescribeResult> {
   const matcher = await getMatcher();
   const outcome = await matcher.page.evaluate(
     (src) =>
       (
         window as unknown as {
-          faceDescribe: (s: string) => Promise<{ descriptor: number[] | null }>;
+          faceDescribe: (s: string) => Promise<{
+            descriptor: number[] | null;
+            box?: { x: number; y: number; width: number; height: number };
+            imageWidth?: number;
+            imageHeight?: number;
+          }>;
         }
       ).faceDescribe(src),
     dataUrl,
   );
-  if (!outcome.descriptor || outcome.descriptor.length !== 128) {
-    return { faceFound: false, descriptor: null };
+  if (!outcome.descriptor || outcome.descriptor.length !== 128 || !outcome.box) {
+    return {
+      faceFound: false,
+      descriptor: null,
+      box: null,
+      imageWidth: outcome.imageWidth ?? 0,
+      imageHeight: outcome.imageHeight ?? 0,
+      centerOffsetX: null,
+      centerOffsetY: null,
+      sizeRatio: null,
+    };
   }
-  return { faceFound: true, descriptor: outcome.descriptor };
+  const iw = outcome.imageWidth || 1;
+  const ih = outcome.imageHeight || 1;
+  const cx = (outcome.box.x + outcome.box.width / 2) / iw;
+  const cy = (outcome.box.y + outcome.box.height / 2) / ih;
+  return {
+    faceFound: true,
+    descriptor: outcome.descriptor,
+    box: outcome.box,
+    imageWidth: iw,
+    imageHeight: ih,
+    centerOffsetX: Math.abs(cx - 0.5),
+    centerOffsetY: Math.abs(cy - 0.5),
+    sizeRatio: outcome.box.height / ih,
+  };
 }
 
 export interface StoredFaceData {
