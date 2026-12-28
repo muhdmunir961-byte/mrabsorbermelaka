@@ -2,6 +2,7 @@ import type { SessionUser } from '../../auth/session.js';
 import { forbidden } from '../../errors.js';
 import { readSetting, setSetting } from '../settings/service.js';
 import { recordAudit } from '../audit/service.js';
+import { prisma } from '../../db.js';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
@@ -49,6 +50,23 @@ export async function saveAiConfig(
   await recordAudit({
     actor: user,
     action: 'AI_CONFIG_UPDATED',
+    entityType: 'AppSetting',
+    entityId: 'ai',
+  });
+  return getAiConfig(user);
+}
+
+/** Clears the stored AI provider, base URL, model and API key (PRODUCER only). */
+export async function resetAiConfig(user: SessionUser): Promise<AiConfigView> {
+  if (user.role !== 'PRODUCER') {
+    throw forbidden('Hanya PRODUCER boleh reset konfigurasi AI');
+  }
+  await prisma.appSetting.deleteMany({
+    where: { key: { in: ['ai.provider', 'ai.baseUrl', 'ai.model', 'ai.apiKey', 'ai.configured'] } },
+  });
+  await recordAudit({
+    actor: user,
+    action: 'AI_CONFIG_RESET',
     entityType: 'AppSetting',
     entityId: 'ai',
   });

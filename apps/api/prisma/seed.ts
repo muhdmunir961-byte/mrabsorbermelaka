@@ -25,13 +25,7 @@ const BRANCHES = [
     longitude: 102.2501,
     geofenceRadiusM: 150,
   },
-  {
-    code: 'AYER_KEROH' as const,
-    name: 'Melaka Ayer Keroh',
-    latitude: 2.2758,
-    longitude: 102.2934,
-    geofenceRadiusM: 150,
-  },
+  // AYER_KEROH and SUNGAI_UDANG branches were dropped; only the main branch remains.
 ];
 
 interface PersonSeed {
@@ -39,7 +33,7 @@ interface PersonSeed {
   phone: string;
   identityCardNumber: string;
   role: 'PRODUCER' | 'OWNER' | 'ADMIN_HR' | 'FOREMAN' | 'STAFF';
-  branch: 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG';
+  branch: 'MELAKA_UTAMA';
   baseSalarySen: number;
   hourlyRateSen: number;
   maritalStatus: string;
@@ -106,7 +100,7 @@ const PEOPLE: PersonSeed[] = [
     phone: '+60123456783',
     identityCardNumber: '900718-04-5533',
     role: 'STAFF',
-    branch: 'AYER_KEROH',
+    branch: 'MELAKA_UTAMA',
     baseSalarySen: 250000,
     hourlyRateSen: 1500,
     maritalStatus: 'Berkahwin (1 Anak)',

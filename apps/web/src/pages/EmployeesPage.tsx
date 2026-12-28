@@ -10,7 +10,7 @@ const DirectorySchema = z.object({
       id: z.uuid(),
       fullName: z.string(),
       role: z.enum(['STAFF', 'FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER']),
-      branchCode: z.enum(['MELAKA_UTAMA', 'AYER_KEROH', 'SUNGAI_UDANG']),
+      branchCode: z.enum(['MELAKA_UTAMA']),
       status: z.enum(['ACTIVE', 'SUSPENDED', 'TERMINATED']),
       avatarUrl: z.string().nullable(),
     }),
@@ -56,9 +56,7 @@ export function EmployeesPage() {
   const [role, setRole] = useState<'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER'>(
     'STAFF',
   );
-  const [branchCode, setBranchCode] = useState<'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG'>(
-    'MELAKA_UTAMA',
-  );
+  const [branchCode, setBranchCode] = useState<'MELAKA_UTAMA'>('MELAKA_UTAMA');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -238,11 +236,7 @@ export function EmployeesPage() {
               >
                 {BranchCode.options.map((code) => (
                   <option key={code} value={code}>
-                    {code === 'MELAKA_UTAMA'
-                      ? 'Melaka Utama'
-                      : code === 'AYER_KEROH'
-                        ? 'Melaka Ayer Keroh'
-                        : 'Sungai Udang'}
+                    {'Melaka Utama'}
                   </option>
                 ))}
               </select>
@@ -282,12 +276,7 @@ export function EmployeesPage() {
                 <span>
                   <span className="block font-semibold">{person.fullName}</span>
                   <span className="block text-xs text-ink-muted">
-                    {ROLE_LABEL[person.role] ?? person.role} ·{' '}
-                    {person.branchCode === 'MELAKA_UTAMA'
-                      ? 'Melaka Utama'
-                      : person.branchCode === 'AYER_KEROH'
-                        ? 'Ayer Keroh'
-                        : 'Sungai Udang'}
+                    {ROLE_LABEL[person.role] ?? person.role} · {'Melaka Utama'}
                   </span>
                 </span>
                 <span

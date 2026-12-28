@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { aiChat, getAiConfig, listAiModels, saveAiConfig } from './service.js';
+import { aiChat, getAiConfig, listAiModels, resetAiConfig, saveAiConfig } from './service.js';
 
 const SaveConfigInput = z
   .object({
@@ -48,6 +48,13 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     const user = await currentUser(request);
     const input = parseInput(SaveConfigInput, request.body);
     return saveAiConfig(user, input);
+  });
+
+  // Reset AI back to the default OpenAI-compatible model and drop the stored key,
+  // so the configuration can be entered fresh without leaving old values behind.
+  app.post('/config/reset', async (request) => {
+    const user = await currentUser(request);
+    return resetAiConfig(user);
   });
 
   app.post(

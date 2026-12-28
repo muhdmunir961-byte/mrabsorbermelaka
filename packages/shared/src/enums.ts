@@ -14,7 +14,8 @@ export const EMPLOYMENT_STATUS = ['ACTIVE', 'INVITED', 'SUSPENDED', 'TERMINATED'
 export const EmploymentStatus = z.enum(EMPLOYMENT_STATUS);
 export type EmploymentStatus = z.infer<typeof EmploymentStatus>;
 
-export const BRANCH_CODES = ['MELAKA_UTAMA', 'AYER_KEROH', 'SUNGAI_UDANG'] as const;
+/** Only one branch is active. AYER_KEROH and SUNGAI_UDANG were dropped; their records were kept and moved here. */
+export const BRANCH_CODES = ['MELAKA_UTAMA'] as const;
 export const BranchCode = z.enum(BRANCH_CODES);
 export type BranchCode = z.infer<typeof BranchCode>;
 

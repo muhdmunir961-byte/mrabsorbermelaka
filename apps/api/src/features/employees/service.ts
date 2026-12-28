@@ -262,7 +262,7 @@ export async function createEmployee(
     fullName?: string;
     email?: string | null;
     role: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER';
-    branchCode: 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG';
+    branchCode: 'MELAKA_UTAMA';
   },
 ): Promise<{ id: string; fullName: string; phone: string; role: string }> {
   assertMayAssignRole(actor, input.role);
@@ -405,7 +405,7 @@ export async function updateEmployeeAdmin(
     phone?: string;
     email?: string | null;
     role?: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER';
-    branchCode?: 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG';
+    branchCode?: 'MELAKA_UTAMA';
     status?: 'ACTIVE' | 'INVITED' | 'SUSPENDED' | 'TERMINATED';
   },
 ) {

@@ -38,7 +38,7 @@ export function AdminPage() {
   const [announcements, setAnnouncements] = useState<z.infer<typeof AnnouncementList>['items']>([]);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [branch, setBranch] = useState<'' | 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG'>('');
+  const [branch, setBranch] = useState<'' | 'MELAKA_UTAMA'>('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,19 +151,13 @@ export function AdminPage() {
             <select
               id="ann-branch"
               value={branch}
-              onChange={(event) =>
-                setBranch(event.target.value as '' | 'MELAKA_UTAMA' | 'AYER_KEROH' | 'SUNGAI_UDANG')
-              }
+              onChange={(event) => setBranch(event.target.value as '' | 'MELAKA_UTAMA')}
               className="mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2.5 text-sm"
             >
               <option value="">Semua cawangan</option>
               {BranchCode.options.map((code) => (
                 <option key={code} value={code}>
-                  {code === 'MELAKA_UTAMA'
-                    ? 'Melaka Utama'
-                    : code === 'AYER_KEROH'
-                      ? 'Melaka Ayer Keroh'
-                      : 'Sungai Udang'}
+                  {'Melaka Utama'}
                 </option>
               ))}
             </select>

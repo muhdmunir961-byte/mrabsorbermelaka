@@ -38,7 +38,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <p className="text-xs text-white/50">Melaka Utama · Ayer Keroh</p>
+        <p className="text-xs text-white/50">Melaka Utama</p>
       </section>
 
       <section className="flex items-start justify-center px-4 py-10 sm:px-8 sm:py-14 lg:items-center lg:px-12">

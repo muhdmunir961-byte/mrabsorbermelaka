@@ -21,7 +21,7 @@ const arg = (name: string, fallback?: string): string | undefined => {
 };
 
 const ROLES = ['PRODUCER', 'OWNER', 'ADMIN_HR', 'FOREMAN', 'STAFF'] as const;
-const BRANCHES = ['MELAKA_UTAMA', 'AYER_KEROH', 'SUNGAI_UDANG'] as const;
+const BRANCHES = ['MELAKA_UTAMA'] as const;
 
 const phone = arg('phone');
 const fullName = arg('name');
