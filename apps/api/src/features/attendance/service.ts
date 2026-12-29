@@ -7,7 +7,7 @@ import { checkOval } from '../face/service.js';
 import { faceRepository } from '../face/repository.js';
 import { decryptField, encryptField } from '../../crypto/field.js';
 import { prisma } from '../../db.js';
-import { attendanceRepository as repo, workDateFor, type BranchRow } from './repository.js';
+import { attendanceRepository as repo, workDateFor, type BranchRow, type EmployeeWithBranch } from './repository.js';
 import { recordAudit } from '../audit/service.js';
 import { verifyBiometricForClockIn } from '../passkeys/service.js';
 import { notifyClockInTelegram } from '../telegram/service.js';
@@ -79,18 +79,7 @@ export async function clockToggle(user: SessionUser, input: ClockInInput, now = 
   const workDate = workDateFor(now);
   const open = await repo.openForDate(user.employeeId, workDate);
   if (open && open.clockInAt) {
-    const branch = open.branchId
-      ? await prisma.branch.findUnique({ where: { id: open.branchId } })
-      : null;
-    const shift = await shiftForBranch(branch?.code ?? 'MELAKA_UTAMA');
-    const record = await repo.close(open.id, now, overtimeMinutesFor(now, shift.end));
-    await recordAudit({
-      actor: user,
-      action: 'CLOCK_OUT',
-      entityType: 'AttendanceRecord',
-      entityId: record.id,
-      metadata: { overtimeMinutes: record.overtimeMinutes },
-    });
+    const record = await clockOut(user, input, now);
     return { action: 'CLOCK_OUT' as const, record };
   }
   const record = await clockIn(user, input, now);
@@ -124,12 +113,30 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
     ]);
   }
 
+  const distance = branchDistance(targetBranch, input.latitude, input.longitude);
+  if (distance > targetBranch.geofenceRadiusM) {
+    throw validationFailed(
+      [
+        {
+          path: 'location',
+          message: `Anda ${distance} m dari ${targetBranch.name}. Daftar masuk perlu dalam ${targetBranch.geofenceRadiusM} m.`,
+        },
+      ],
+      'Outside the workshop geofence',
+    );
+  }
+  const deviceId = await authorizeClock(user, employee, input);
+  return openAttendance(user, employee, input, now, targetBranch, distance, deviceId);
+}
+
+async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, input: ClockInInput) {
+  if (!input.passkeyResponse) throw unauthenticated('A fresh passkey assertion is required');
+  const { credentialId } = await verifyBiometricForClockIn(user, input.passkeyResponse);
+  if (!credentialId) throw unauthenticated('Invalid passkey');
   if (input.method === 'PIN') {
     if (!verifyPin(input.pin ?? '', employee.pinHash)) {
       throw unauthenticated('That PIN is not valid');
     }
-  } else if (input.method === 'BIOMETRIC') {
-    await verifyBiometricForClockIn(user, input.passkeyResponse);
   } else if (input.method === 'FACE') {
     const enrollment = await faceRepository.find(employee.id);
     if (!enrollment) {
@@ -149,42 +156,35 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
     if (!result.faceFound || !result.match) {
       throw unauthenticated('Wajah tidak sepadan. Cuba lagi atau guna PIN.');
     }
-  } else {
-    throw validationFailed([{ path: 'method', message: 'Kaedah daftar masuk tidak sah.' }]);
+  } else if (input.method !== 'BIOMETRIC') {
+    throw forbidden('Manual attendance must be recorded by a foreman');
   }
 
-  const distance = branchDistance(targetBranch, input.latitude, input.longitude);
-  if (distance > targetBranch.geofenceRadiusM) {
-    throw validationFailed(
-      [
-        {
-          path: 'location',
-          message: `Anda ${distance} m dari ${targetBranch.name}. Daftar masuk perlu dalam ${targetBranch.geofenceRadiusM} m.`,
-        },
-      ],
-      'Outside the workshop geofence',
-    );
+  const deviceId = `pk:${credentialId}`;
+  const { count } = await repo.bindDevice(employee.id, deviceId);
+  if (count !== 1) {
+    await recordAudit({
+      actor: user,
+      action: 'DEVICE_REFUSED',
+      entityType: 'Employee',
+      entityId: employee.id,
+    });
+    throw forbidden('Passkey does not match the existing binding. Ask HR to reset your device.');
   }
+  return deviceId;
+}
 
-  // Device authorisation: the first clock-in binds this device; a different
-  // device is refused until HR clears the old binding.
-  const deviceId = input.deviceId?.trim() || null;
-  if (deviceId) {
-    if (!employee.authorizedDeviceId) {
-      await repo.bindDevice(employee.id, deviceId, null);
-    } else if (employee.authorizedDeviceId !== deviceId) {
-      await recordAudit({
-        actor: user,
-        action: 'DEVICE_REFUSED',
-        entityType: 'Employee',
-        entityId: employee.id,
-        metadata: { deviceId },
-      });
-      throw forbidden(
-        'Peranti ini belum dibenarkan. Minta HR daftar peranti baharu sebelum daftar masuk.',
-      );
-    }
-  }
+async function openAttendance(
+  user: SessionUser,
+  employee: EmployeeWithBranch,
+  input: ClockInInput,
+  now: Date,
+  targetBranch: BranchRow,
+  distance: number,
+  deviceId: string,
+) {
+  const workDate = workDateFor(now);
+  const isOtherBranch = targetBranch.id !== employee.branchId;
 
   const shift = await shiftForBranch(targetBranch.code);
   const lateMinutes = Math.max(localMinutesOfDay(now) - shift.start, 0);
@@ -229,13 +229,16 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
     faceImageData: input.method === 'FACE' ? (input.faceImage ?? null) : null,
   }).catch(() => null);
 
-  return record;
+  return { ...record, deviceId: null };
 }
 
-export async function clockOut(user: SessionUser, now = new Date()) {
+export async function clockOut(user: SessionUser, input: ClockInInput, now = new Date()) {
   const workDate = workDateFor(now);
   const open = await repo.openForDate(user.employeeId, workDate);
-  if (!open) throw notFound('There is no open attendance record for today');
+  if (!open?.clockInAt) throw notFound('There is no open attendance record for today');
+  const employee = await repo.findEmployee(user.employeeId);
+  if (!employee) throw notFound('Your employee record could not be found');
+  await authorizeClock(user, employee, input);
   const branch = open.branchId
     ? await prisma.branch.findUnique({ where: { id: open.branchId } })
     : null;
@@ -248,7 +251,31 @@ export async function clockOut(user: SessionUser, now = new Date()) {
     entityId: record.id,
     metadata: { overtimeMinutes: record.overtimeMinutes },
   });
-  return record;
+  return { ...record, deviceId: null };
+}
+
+export async function myAvatar(user: SessionUser) {
+  const employee = await prisma.employee.findUnique({
+    where: { id: user.employeeId },
+    select: { avatarUrl: true },
+  });
+  if (!employee) throw notFound('Your employee record could not be found');
+  return employee;
+}
+
+export async function updateMyAvatar(user: SessionUser, avatarUrl: string | null) {
+  const result = await prisma.employee.update({
+    where: { id: user.employeeId },
+    data: { avatarUrl },
+    select: { avatarUrl: true },
+  });
+  await recordAudit({
+    actor: user,
+    action: avatarUrl === null ? 'AVATAR_REMOVED' : 'AVATAR_UPDATED',
+    entityType: 'Employee',
+    entityId: user.employeeId,
+  });
+  return result;
 }
 
 export async function todaySummary(user: SessionUser, now = new Date()) {
@@ -293,7 +320,7 @@ export async function myClockContext(user: SessionUser) {
     branchName: employee.branchName,
     branchCode: employee.branchCode,
     geofenceRadiusM: employee.geofenceRadiusM,
-    deviceId: employee.authorizedDeviceId,
+    employeeId: employee.id,
     branches: branches.map((b) => ({
       code: b.code,
       name: b.name,

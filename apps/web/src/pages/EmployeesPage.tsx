@@ -236,7 +236,7 @@ export function EmployeesPage() {
               >
                 {BranchCode.options.map((code) => (
                   <option key={code} value={code}>
-                    {'Melaka Utama'}
+                    {'Bandaraya Melaka'}
                   </option>
                 ))}
               </select>
@@ -276,7 +276,7 @@ export function EmployeesPage() {
                 <span>
                   <span className="block font-semibold">{person.fullName}</span>
                   <span className="block text-xs text-ink-muted">
-                    {ROLE_LABEL[person.role] ?? person.role} · {'Melaka Utama'}
+                    {ROLE_LABEL[person.role] ?? person.role} · {'Bandaraya Melaka'}
                   </span>
                 </span>
                 <span

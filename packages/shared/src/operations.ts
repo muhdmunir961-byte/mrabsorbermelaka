@@ -75,6 +75,10 @@ export const InventoryItemInput = z
     seriesNo: z.string().trim().max(60).optional(),
     stockDate: z.string().trim().max(20).optional(),
     priceSen: Sen.optional(),
+    vehiclePlate: z.string().trim().max(20).optional(),
+    partPosition: z.string().trim().max(20).optional(),
+    supplierName: z.string().trim().max(120).optional(),
+    serviceName: z.string().trim().max(120).optional(),
   })
   .strict();
 export type InventoryItemInput = z.infer<typeof InventoryItemInput>;
@@ -192,6 +196,10 @@ export const InventoryItemUpdateInput = z
     seriesNo: z.string().trim().max(60).nullable().optional(),
     stockDate: z.string().trim().max(20).nullable().optional(),
     priceSen: Sen.optional(),
+    vehiclePlate: z.string().trim().max(20).nullable().optional(),
+    partPosition: z.string().trim().max(20).nullable().optional(),
+    supplierName: z.string().trim().max(120).nullable().optional(),
+    serviceName: z.string().trim().max(120).nullable().optional(),
   })
   .strict();
 export type InventoryItemUpdateInput = z.infer<typeof InventoryItemUpdateInput>;

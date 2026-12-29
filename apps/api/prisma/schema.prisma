@@ -353,9 +353,13 @@ model InventoryItem {
   imageData String?
   batchNo   String?
   seriesNo  String?
-  stockDate String?
-  priceSen  Int      @default(0)
-  qrToken   String?  @unique
+  stockDate    String?
+  priceSen     Int      @default(0)
+  qrToken      String?  @unique
+  vehiclePlate String?
+  partPosition String?
+  supplierName String?
+  serviceName  String?
   createdAt DateTime @default(now())
 
   levels    StockLevel[]

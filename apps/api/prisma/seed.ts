@@ -20,7 +20,7 @@ if (process.env.NODE_ENV === 'production') {
 const BRANCHES = [
   {
     code: 'MELAKA_UTAMA' as const,
-    name: 'Melaka Utama',
+    name: 'Bandaraya Melaka',
     latitude: 2.1896,
     longitude: 102.2501,
     geofenceRadiusM: 150,

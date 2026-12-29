@@ -73,7 +73,7 @@ export function OperationsPage() {
       <header>
         <h1 className="text-2xl font-bold">Operasi Cawangan</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Ringkasan kehadiran dan papan kerja untuk Melaka Utama.
+          Ringkasan kehadiran dan papan kerja untuk Bandaraya Melaka.
         </p>
       </header>
 

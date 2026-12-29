@@ -15,13 +15,52 @@ import {
   clockIn,
   clockOut,
   clockToggle,
+  myAvatar,
+  updateMyAvatar,
   myClockContext,
   myRecordToday,
   recordManualAttendance,
   todaySummary,
 } from './service.js';
 
+const jpegPrefix = 'data:image/jpeg;base64,';
+const AvatarInput = z.object({
+  avatarUrl: z.string().max(120_000).refine((value) => {
+    if (!value.startsWith(jpegPrefix) || value.length > 120_000) return false;
+    const encoded = value.slice(jpegPrefix.length);
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.toString('base64') !== encoded || bytes.length < 12) return false;
+    if (bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) {
+      return false;
+    }
+    // Require a JPEG frame with dimensions and a scan, not just a MIME prefix.
+    let frame = false;
+    for (let i = 2; i + 4 <= bytes.length; ) {
+      if (bytes[i] !== 0xff) return false;
+      const marker = bytes.readUInt16BE(i);
+      const size = bytes.readUInt16BE(i + 2);
+      const next = i + 2 + size;
+      if (size < 2 || next > bytes.length - 2) return false;
+      if (marker === 0xffc0 || marker === 0xffc1 || marker === 0xffc2) {
+        if (size < 11 || !bytes.readUInt16BE(i + 5) || !bytes.readUInt16BE(i + 7)) return false;
+        frame = true;
+      }
+      if (marker === 0xffda) return frame && size >= 8 && next < bytes.length - 2;
+      i = next;
+    }
+    return false;
+  }, 'Expected a base64 JPEG data URL').nullable(),
+}).strict();
+
 export const attendanceRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/avatar', async (request) => myAvatar(await currentUser(request)));
+
+  app.put('/avatar', async (request) => {
+    const user = await currentUser(request);
+    const { avatarUrl } = parseInput(AvatarInput, request.body);
+    return updateMyAvatar(user, avatarUrl);
+  });
+
   app.post('/clock-in', { bodyLimit: 4_500_000 }, async (request, reply) => {
     const user = await currentUser(request);
     const input = parseInput(ClockInInput, request.body);
@@ -42,9 +81,10 @@ export const attendanceRoutes: FastifyPluginAsync = async (app) => {
     return clearEmployeeDevice(actor, employeeId);
   });
 
-  app.post('/clock-out', async (request, reply) => {
+  app.post('/clock-out', { bodyLimit: 4_500_000 }, async (request, reply) => {
     const user = await currentUser(request);
-    const record = await clockOut(user);
+    const input = parseInput(ClockInInput, request.body);
+    const record = await clockOut(user, input);
     return reply.code(200).send(record);
   });
 

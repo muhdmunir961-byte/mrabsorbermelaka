@@ -53,6 +53,10 @@ export async function listInventory() {
         stockDate: item.stockDate,
         priceSen: item.priceSen,
         qrToken: item.qrToken,
+        vehiclePlate: item.vehiclePlate,
+        partPosition: item.partPosition,
+        supplierName: item.supplierName,
+        serviceName: item.serviceName,
         totalQuantity: total,
         low: total <= item.minLevel,
         levels: byBranch,
@@ -79,6 +83,10 @@ export async function createInventoryItem(user: SessionUser, input: InventoryIte
       seriesNo: input.seriesNo ?? null,
       stockDate: input.stockDate ?? new Date().toISOString().slice(0, 10),
       priceSen: input.priceSen ?? 0,
+      vehiclePlate: input.vehiclePlate ?? null,
+      partPosition: input.partPosition ?? null,
+      supplierName: input.supplierName ?? null,
+      serviceName: input.serviceName ?? null,
       qrToken: `MRST-${randomBytes(8).toString('hex').toUpperCase()}`,
       levels: {
         create: branches.map((b) => ({
@@ -93,7 +101,12 @@ export async function createInventoryItem(user: SessionUser, input: InventoryIte
     action: 'INVENTORY_ITEM_CREATED',
     entityType: 'InventoryItem',
     entityId: item.id,
-    metadata: { sku: item.sku, opening: input.opening ?? {} },
+    metadata: {
+      sku: item.sku,
+      opening: input.opening ?? {},
+      partPosition: item.partPosition,
+      serviceName: item.serviceName,
+    },
   });
   return { ...item, branches: codeToId.size };
 }

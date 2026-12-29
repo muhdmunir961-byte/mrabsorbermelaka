@@ -115,16 +115,19 @@ export const attendanceRepository = {
 
   close(recordId: string, clockOutAt: Date, overtimeMinutes = 0) {
     return prisma.attendanceRecord.update({
-      where: { id: recordId },
+      where: { id: recordId, clockOutAt: null },
       data: { clockOutAt, overtimeMinutes },
     });
   },
 
-  bindDevice(employeeId: string, deviceId: string, deviceName: string | null) {
-    return prisma.employee.update({
-      where: { id: employeeId },
-      data: { authorizedDeviceId: deviceId, deviceName },
-      select: { id: true, authorizedDeviceId: true, deviceName: true },
+  bindDevice(employeeId: string, deviceId: string) {
+    // Compare and bind in one statement; concurrent credentials cannot overwrite one another.
+    return prisma.employee.updateMany({
+      where: {
+        id: employeeId,
+        OR: [{ authorizedDeviceId: null }, { authorizedDeviceId: deviceId }],
+      },
+      data: { authorizedDeviceId: deviceId, deviceName: null },
     });
   },
 

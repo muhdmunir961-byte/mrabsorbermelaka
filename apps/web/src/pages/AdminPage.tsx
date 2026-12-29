@@ -157,7 +157,7 @@ export function AdminPage() {
               <option value="">Semua cawangan</option>
               {BranchCode.options.map((code) => (
                 <option key={code} value={code}>
-                  {'Melaka Utama'}
+                  {'Bandaraya Melaka'}
                 </option>
               ))}
             </select>

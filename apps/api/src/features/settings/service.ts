@@ -52,7 +52,8 @@ export async function listSettings(user: SessionUser) {
     if (
       OWNER_ROLES.includes(user.role) ||
       MANAGER_ROLES.includes(user.role) ||
-      PUBLIC_KEYS.has(row.key)
+      PUBLIC_KEYS.has(row.key) ||
+      row.key.startsWith('stock.')
     ) {
       out[row.key] = row.value;
     }
