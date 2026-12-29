@@ -388,10 +388,11 @@ model StockMovement {
   branchId  String
   delta     Int
   reason    String
-  note      String?
-  jobId     String?
-  actorId   String?
-  createdAt DateTime @default(now())
+  note       String?
+  jobId      String?
+  actorId    String?
+  reversedAt DateTime?
+  createdAt  DateTime @default(now())
 
   item   InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
   branch Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
@@ -517,6 +518,10 @@ model BranchReview {
   photoData     String?
   mechanicId    String?
   mechanicName  String?
+  jobId         String?
+  plateNumber   String?
+  ipHash        String?
+  source        String   @default("PUBLIC")
   createdAt     DateTime @default(now())
 
   branch   Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)

@@ -19,6 +19,7 @@ import {
   listPurchaseOrders,
   receivePurchaseOrder,
   recordStockMovement,
+  reverseStockMovement,
   scanContext,
   scanStockOut,
   updateInventoryItem,
@@ -64,6 +65,13 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // Scan page: current job in the bay at the scanner's branch.
+  // Undo a mistaken stock-out scan/checkout (manager+).
+  app.post('/movements/:movementId/reverse', async (request) => {
+    const user = await currentUser(request);
+    const { movementId } = parseInput(z.object({ movementId: z.uuid() }).strict(), request.params);
+    return reverseStockMovement(user, movementId);
+  });
+
   app.get('/scan/context', async (request) => {
     const user = await currentUser(request);
     const query = parseInput(

@@ -92,3 +92,20 @@ export async function sendTelegramTest(): Promise<{ ok: boolean }> {
   }).catch(() => null);
   return { ok: Boolean(res?.ok) };
 }
+
+/** Sends a plain text alert to the configured Telegram chat, if any. */
+export async function sendTelegramText(text: string): Promise<boolean> {
+  const config = await telegramConfig();
+  if (!config) return false;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${config.token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: config.chatId, text }),
+    });
+    return Boolean(res.ok);
+  } catch (error) {
+    console.warn('[telegram] failed', error instanceof Error ? error.message : error);
+    return false;
+  }
+}

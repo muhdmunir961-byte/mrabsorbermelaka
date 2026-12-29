@@ -28,3 +28,4 @@ jobs:
       - run: npm run test:unit
       - run: npm run build
       - run: npm run build:web
+      - run: node scripts/backup-turso.mjs /tmp/backup-check 2>/dev/null || true

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await */
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../../db.js';
 import { parseInput } from '../../validate.js';
@@ -8,6 +8,8 @@ import { workDateFor } from '../../time.js';
 import { recordAudit } from '../audit/service.js';
 import { env } from '../../env.js';
 import { matchCounterFace } from '../face/service.js';
+import { notifyEmployees } from '../notifications/service.js';
+import { sendTelegramText } from '../telegram/service.js';
 
 const BranchCodeParams = z.object({ code: z.string().min(2).max(40) }).strict();
 
@@ -232,6 +234,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
   );
 };
 
+export const COUNTER_REVIEW_COOLDOWN_MS = 3 * 60_000;
 const CounterQuery = z.object({ token: z.string().trim().min(6).max(80) }).strict();
 const CounterReviewInput = z
   .object({
@@ -239,6 +242,7 @@ const CounterReviewInput = z
     stars: z.int().min(1).max(5),
     feedback: z.string().trim().max(1000).optional(),
     mechanicId: z.uuid().optional(),
+    jobId: z.uuid().optional(),
   })
   .strict();
 const CounterFaceInput = z
@@ -302,9 +306,28 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
           stillWorking: !r.clockOutAt,
         }))
         .sort((a, b) => Number(b.stillWorking) - Number(a.stillWorking));
+      const todayJobs = await prisma.job.findMany({
+        where: { branchId: branch.id, createdAt: { gte: new Date(Date.now() - 36 * 3600_000) } },
+        select: {
+          id: true,
+          assigneeId: true,
+          status: true,
+          vehicle: { select: { plateNumber: true, model: true } },
+          serviceType: { select: { name: true } },
+        },
+        orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
+      });
       return {
         branch: { code: branch.code, name: branch.name },
         mechanics,
+        jobs: todayJobs.map((j) => ({
+          id: j.id,
+          assigneeId: j.assigneeId,
+          status: j.status,
+          plateNumber: j.vehicle.plateNumber,
+          vehicleModel: j.vehicle.model,
+          serviceName: j.serviceType.name,
+        })),
         reviewCount: await prisma.branchReview.count({ where: { branchId: branch.id } }),
       };
     },
@@ -375,6 +398,37 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
         mechanicId = employee.id;
         mechanicName = employee.fullName;
       }
+      let plateNumber: string | null = null;
+      let jobId: string | null = null;
+      if (input.jobId) {
+        const job = await prisma.job.findUnique({
+          where: { id: input.jobId },
+          select: { id: true, branchId: true, vehicle: { select: { plateNumber: true } } },
+        });
+        if (!job || job.branchId !== branch.id) {
+          return reply
+            .code(400)
+            .send({ error: { code: 'VALIDATION_FAILED', message: 'Job bukan daripada cawangan ini' } });
+        }
+        jobId = job.id;
+        plateNumber = job.vehicle.plateNumber;
+      }
+      const ipHash = createHash('sha256')
+        .update(`${request.ip}:${env.SESSION_SECRET}`)
+        .digest('hex');
+      const recent = await prisma.branchReview.findFirst({
+        where: {
+          branchId: branch.id,
+          ipHash,
+          createdAt: { gte: new Date(Date.now() - COUNTER_REVIEW_COOLDOWN_MS) },
+        },
+        select: { id: true },
+      });
+      if (recent) {
+        return reply
+          .code(429)
+          .send({ error: { code: 'RATE_LIMITED', message: 'Rating baru dihantar. Cuba lagi sebentar.' } });
+      }
       const review = await prisma.branchReview.create({
         data: {
           branchId: branch.id,
@@ -385,6 +439,10 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
           feedback: input.feedback ?? null,
           mechanicId,
           mechanicName,
+          jobId,
+          plateNumber,
+          ipHash,
+          source: 'COUNTER',
         },
       });
       await recordAudit({
@@ -392,8 +450,30 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
         action: 'COUNTER_REVIEW',
         entityType: 'BranchReview',
         entityId: review.id,
-        metadata: { branch: branch.code, stars: input.stars, mechanicId, mechanicName },
+        metadata: { branch: branch.code, stars: input.stars, mechanicId, mechanicName, plateNumber },
       });
+      if (input.stars <= 2) {
+        try {
+          const managers = await prisma.employee.findMany({
+            where: {
+              status: 'ACTIVE',
+              role: { in: ['FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER'] },
+              branchId: branch.id,
+            },
+            select: { id: true },
+          });
+          const ids = new Set(managers.map((m) => m.id));
+          if (mechanicId) ids.add(mechanicId);
+          const title = `Rating ${input.stars}★ kaunter · ${plateNumber ?? branch.name}`;
+          const body = input.feedback
+            ? `Pelanggan: ${input.feedback.slice(0, 160)}`
+            : 'Pelanggan beri rating rendah di kaunter.';
+          await notifyEmployees([...ids], { kind: 'LOW_RATING', title, body });
+          await sendTelegramText(`⚠️ ${title}\n${body}`);
+        } catch {
+          // alert failure must never block the customer's rating
+        }
+      }
       return reply.code(201).send({
         id: review.id,
         stars: review.stars,

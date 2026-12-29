@@ -1,0 +1,26 @@
+name: Uptime
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: API health
+        run: |
+          curl -fsS -m 20 https://api.mrabsorbermelaka.biz.id/health/ready | grep -q '"status":"ready"'
+      - name: Web pages
+        run: |
+          for path in / /counter /scan /privacy; do
+            code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://mrabsorbermelaka.biz.id$path")
+            echo "$path -> $code"
+            test "$code" = "200"
+          done
+      - name: API rejects unauthenticated scan
+        run: |
+          code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' https://api.mrabsorbermelaka.biz.id/api/v1/inventory/scan/context)
+          echo "unauth -> $code"
+          test "$code" = "401"

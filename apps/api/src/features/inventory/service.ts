@@ -10,6 +10,8 @@ import { prisma } from '../../db.js';
 import { randomBytes } from 'node:crypto';
 import { conflict, forbidden, notFound, validationFailed } from '../../errors.js';
 import { recordAudit } from '../audit/service.js';
+import { notifyEmployees } from '../notifications/service.js';
+import { sendTelegramText } from '../telegram/service.js';
 
 const MANAGER_ROLES: readonly string[] = ['FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER'];
 const ADMIN_APPROVE_ROLES: readonly string[] = ['ADMIN_HR', 'OWNER', 'PRODUCER'];
@@ -126,9 +128,101 @@ export async function recordStockMovement(
   return applyStockMovement(user, item, branch, input);
 }
 
+
+/** One low-stock alert per item/branch per 12 hours, in-app + Telegram. */
+async function alertLowStock(
+  itemId: string,
+  itemName: string,
+  unit: string,
+  minLevel: number,
+  branchCode: string,
+  remaining: number,
+) {
+  const title = `Stok rendah: ${itemName} (${branchCode})`;
+  const since = new Date(Date.now() - 12 * 3600_000);
+  const exists = await prisma.notification.findFirst({
+    where: { kind: 'ABSO_STOCK_LOW', title, createdAt: { gte: since } },
+    select: { id: true },
+  });
+  if (exists) return;
+  const owners = await prisma.employee.findMany({
+    where: { status: 'ACTIVE', role: { in: ['OWNER', 'PRODUCER', 'FOREMAN'] } },
+    select: { id: true },
+  });
+  const body = `Baki ${remaining} ${unit}, minimum ${minLevel}. Item ${itemId}.`;
+  await notifyEmployees(
+    owners.map((o) => o.id),
+    { kind: 'ABSO_STOCK_LOW', title, body },
+  );
+  await sendTelegramText(`⚠️ ${title}\n${body}`);
+}
+
+/** Reverses a stock-out movement (one scan / checkout) within the branch. */
+export async function reverseStockMovement(user: SessionUser, movementId: string) {
+  assertManager(user);
+  const movement = await prisma.stockMovement.findUnique({
+    where: { id: movementId },
+    include: { item: { select: { id: true, name: true, unit: true } }, branch: true },
+  });
+  if (!movement) throw notFound('Rekod stok tidak dijumpai');
+  if (movement.delta >= 0) throw conflict('Hanya rekod stok keluar boleh dibatalkan');
+  if (movement.reversedAt) throw conflict('Rekod ini sudah dibatalkan');
+
+  const qty = Math.abs(movement.delta);
+  const created = await prisma.$transaction(async (tx) => {
+    const marked = await tx.stockMovement.updateMany({
+      where: { id: movement.id, reversedAt: null },
+      data: { reversedAt: new Date() },
+    });
+    if (marked.count === 0) throw conflict('Rekod ini sudah dibatalkan');
+    const level = await tx.stockLevel.findUnique({
+      where: { itemId_branchId: { itemId: movement.itemId, branchId: movement.branchId } },
+    });
+    const next = (level?.quantity ?? 0) + qty;
+    await tx.stockLevel.upsert({
+      where: { itemId_branchId: { itemId: movement.itemId, branchId: movement.branchId } },
+      update: { quantity: next },
+      create: { itemId: movement.itemId, branchId: movement.branchId, quantity: next },
+    });
+    return tx.stockMovement.create({
+      data: {
+        itemId: movement.itemId,
+        branchId: movement.branchId,
+        delta: qty,
+        reason: 'ADJUST',
+        note: `Batal scan ${movement.id}`,
+        jobId: movement.jobId,
+        actorId: user.employeeId,
+      },
+    });
+  });
+
+  const level = await prisma.stockLevel.findFirst({
+    where: { itemId: movement.itemId, branchId: movement.branchId },
+  });
+  await recordAudit({
+    actor: user,
+    action: 'STOCK_MOVEMENT_REVERSED',
+    entityType: 'InventoryItem',
+    entityId: movement.itemId,
+    metadata: { reversedId: movement.id, quantity: qty, branch: movement.branch.code },
+  });
+  return {
+    reversedId: movement.id,
+    movementId: created.id,
+    itemId: movement.itemId,
+    itemName: movement.item.name,
+    quantity: qty,
+    remaining: level?.quantity ?? 0,
+    branchCode: movement.branch.code,
+    branchName: movement.branch.name,
+    jobId: movement.jobId,
+  };
+}
+
 async function applyStockMovement(
   user: SessionUser,
-  item: { id: string; unit: string },
+  item: { id: string; unit: string; name: string; minLevel: number },
   branch: { id: string; code: string },
   input: StockMovementInput,
 ) {
@@ -187,6 +281,17 @@ async function applyStockMovement(
       jobId: input.jobId ?? null,
     },
   });
+  if (input.delta < 0 && item.minLevel > 0) {
+    const level = await prisma.stockLevel.findFirst({
+      where: { itemId, branchId: branch.id },
+      select: { quantity: true },
+    });
+    if (level && level.quantity <= item.minLevel) {
+      await alertLowStock(item.id, item.name, item.unit, item.minLevel, branch.code, level.quantity).catch(
+        () => null,
+      );
+    }
+  }
   return {
     id: created.id,
     itemId: created.itemId,
@@ -251,7 +356,7 @@ async function employeeBranchCode(user: SessionUser): Promise<string> {
   return row.branch.code;
 }
 
-function normaliseScanToken(raw: string): string {
+export function normaliseScanToken(raw: string): string {
   const value = raw.trim();
   if (/^https?:\/\//i.test(value)) {
     try {
@@ -363,8 +468,23 @@ export async function scanContext(user: SessionUser, branchCode?: string) {
       serviceType: { select: { name: true } },
     },
   });
+  const recent = await prisma.stockMovement.findMany({
+    where: { branchId: branch.id, delta: { lt: 0 }, reversedAt: null, createdAt: { gte: new Date(Date.now() - 12 * 3600_000) } },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+    include: { item: { select: { name: true, sku: true } } },
+  });
   return {
     branch: { code: branch.code, name: branch.name },
+    recent: recent.map((m) => ({
+      movementId: m.id,
+      itemName: m.item.name,
+      sku: m.item.sku,
+      quantity: Math.abs(m.delta),
+      note: m.note,
+      jobId: m.jobId,
+      createdAt: m.createdAt.toISOString(),
+    })),
     job: jobs[0]
       ? {
           id: jobs[0].id,
