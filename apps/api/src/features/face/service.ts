@@ -3,7 +3,7 @@ import type { SessionUser } from '../../auth/session.js';
 import { decryptField, encryptField } from '../../crypto/field.js';
 import { env } from '../../env.js';
 import { conflict, notFound, validationFailed } from '../../errors.js';
-import { describeFace, matchEnrollment } from '../../face/matcher.js';
+import { describeFace, matchEnrollment, type FaceDescribeResult } from '../../face/matcher.js';
 import { faceRepository as repo } from './repository.js';
 import { recordAudit } from '../audit/service.js';
 
@@ -22,10 +22,86 @@ export type VerifyInput = z.infer<typeof VerifyInput>;
 export const CheckInput = z.object({ image: FaceImage }).strict();
 export type CheckInput = z.infer<typeof CheckInput>;
 
-/** How far the face centre may drift from the middle of the oval. */
-const MAX_CENTER_OFFSET = 0.18;
-/** Minimum face height relative to the frame. */
-const MIN_FACE_SIZE = 0.16;
+/** Strict oval rules: the whole face box must sit inside the oval guide. */
+export const OVAL_RULES = {
+  maxCenterOffsetX: 0.12,
+  maxCenterOffsetY: 0.14,
+  minSize: 0.24,
+  maxSize: 0.82,
+  /** Face box must stay inside these margins of the frame. */
+  marginX: 0.08,
+  marginY: 0.04,
+} as const;
+
+export interface OvalCheck {
+  ok: boolean;
+  message: string;
+  centerOffsetX: number | null;
+  centerOffsetY: number | null;
+  sizeRatio: number | null;
+}
+
+/** Face present and the whole box comfortably inside the oval guide. */
+export function checkOval(described: FaceDescribeResult): OvalCheck {
+  if (!described.faceFound || !described.box) {
+    return {
+      ok: false,
+      message: 'Tiada wajah dikesan. Pastikan wajah betul-betul dalam oval dan pencahayaan cukup.',
+      centerOffsetX: null,
+      centerOffsetY: null,
+      sizeRatio: null,
+    };
+  }
+  const offX = described.centerOffsetX ?? 1;
+  const offY = described.centerOffsetY ?? 1;
+  const size = described.sizeRatio ?? 0;
+  const iw = described.imageWidth || 1;
+  const ih = described.imageHeight || 1;
+  const box = described.box;
+  const left = box.x / iw;
+  const right = (box.x + box.width) / iw;
+  const top = box.y / ih;
+  const bottom = (box.y + box.height) / ih;
+  const inside =
+    left >= OVAL_RULES.marginX &&
+    right <= 1 - OVAL_RULES.marginX &&
+    top >= OVAL_RULES.marginY &&
+    bottom <= 1 - OVAL_RULES.marginY;
+  if (size < OVAL_RULES.minSize) {
+    return {
+      ok: false,
+      message: 'Wajah terlalu kecil. Dekatkan kamera dan letak wajah penuh dalam oval.',
+      centerOffsetX: offX,
+      centerOffsetY: offY,
+      sizeRatio: size,
+    };
+  }
+  if (size > OVAL_RULES.maxSize) {
+    return {
+      ok: false,
+      message: 'Wajah terlalu dekat. Jauhkan kamera sikit dan letak wajah dalam oval.',
+      centerOffsetX: offX,
+      centerOffsetY: offY,
+      sizeRatio: size,
+    };
+  }
+  if (offX > OVAL_RULES.maxCenterOffsetX || offY > OVAL_RULES.maxCenterOffsetY || !inside) {
+    return {
+      ok: false,
+      message: 'Wajah mesti betul-betul di dalam oval. Letak wajah di tengah dan cuba lagi.',
+      centerOffsetX: offX,
+      centerOffsetY: offY,
+      sizeRatio: size,
+    };
+  }
+  return {
+    ok: true,
+    message: 'Wajah berada di dalam oval.',
+    centerOffsetX: offX,
+    centerOffsetY: offY,
+    sizeRatio: size,
+  };
+}
 
 export interface EnrollmentStatus {
   enrolled: boolean;
@@ -69,21 +145,14 @@ export async function checkFace(_user: SessionUser, input: CheckInput): Promise<
       sizeRatio: null,
     };
   }
-  const offX = described.centerOffsetX ?? 1;
-  const offY = described.centerOffsetY ?? 1;
-  const size = described.sizeRatio ?? 0;
-  const centered = offX <= MAX_CENTER_OFFSET && offY <= MAX_CENTER_OFFSET && size >= MIN_FACE_SIZE;
+  const oval = checkOval(described);
   return {
     faceFound: true,
-    centered,
-    message: centered
-      ? 'Wajah dikesan di tengah oval.'
-      : size < MIN_FACE_SIZE
-        ? 'Wajah terlalu kecil. Dekatkan sedikit ke kamera dan letak wajah di tengah oval.'
-        : 'Wajah tidak di tengah. Letakkan wajah betul-betul dalam oval dan cuba lagi.',
-    centerOffsetX: offX,
-    centerOffsetY: offY,
-    sizeRatio: size,
+    centered: oval.ok,
+    message: oval.message,
+    centerOffsetX: oval.centerOffsetX,
+    centerOffsetY: oval.centerOffsetY,
+    sizeRatio: oval.sizeRatio,
   };
 }
 
@@ -97,19 +166,9 @@ export async function enroll(user: SessionUser, input: EnrollInput): Promise<Enr
       },
     ]);
   }
-  const offX = described.centerOffsetX ?? 1;
-  const offY = described.centerOffsetY ?? 1;
-  const size = described.sizeRatio ?? 0;
-  if (offX > MAX_CENTER_OFFSET || offY > MAX_CENTER_OFFSET || size < MIN_FACE_SIZE) {
-    throw validationFailed([
-      {
-        path: 'image',
-        message:
-          size < MIN_FACE_SIZE
-            ? 'Wajah terlalu kecil. Dekatkan ke kamera dan letak wajah di tengah oval.'
-            : 'Wajah tidak di tengah. Letakkan wajah betul-betul dalam oval dan cuba lagi.',
-      },
-    ]);
+  const oval = checkOval(described);
+  if (!oval.ok) {
+    throw validationFailed([{ path: 'image', message: oval.message }]);
   }
 
   // Store the encrypted 128-d face structure (descriptor) and the encrypted

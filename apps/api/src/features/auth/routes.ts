@@ -19,6 +19,7 @@ import {
 import { recordAudit } from '../audit/service.js';
 import { buildGoogleAuthUrl, exchangeGoogleCode, requireGoogleConfig } from '../../auth/google.js';
 import { env } from '../../env.js';
+import { prisma } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { parseInput } from '../../validate.js';
 import { loginWithGoogle, pinState, setClockPin, verifyAccountPin } from './service.js';
@@ -30,6 +31,8 @@ const OAuthState = z
   .object({
     state: z.string().min(16),
     nonce: z.string().min(8),
+    mode: z.enum(['employee', 'customer']).optional(),
+    next: z.string().max(200).optional(),
   })
   .strict();
 
@@ -54,11 +57,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   app.get(
     '/google/start',
     { config: { rateLimit: { max: 20, timeWindow: '5 minutes' } } },
-    async (_request, reply) => {
+    async (request, reply) => {
       requireGoogleConfig();
       const state = randomBytes(32).toString('base64url');
       const nonce = randomBytes(16).toString('base64url');
-      reply.setCookie(STATE_COOKIE, JSON.stringify({ state, nonce }), {
+      const query = (request.query ?? {}) as { mode?: string; next?: string };
+      const mode = query.mode === 'customer' ? 'customer' : 'employee';
+      const next = typeof query.next === 'string' ? query.next : undefined;
+      reply.setCookie(STATE_COOKIE, JSON.stringify({ state, nonce, mode, next }), {
         httpOnly: true,
         ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
         sameSite: 'lax',
@@ -97,6 +103,35 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const identity = await exchangeGoogleCode(query.code);
       if (!identity.nonce || identity.nonce !== saved.nonce) {
         return loginRedirect(reply, 'nonce');
+      }
+      // Customer portal login: any verified Google account becomes a CustomerAccount.
+      if (saved.mode === 'customer') {
+        const customer = await prisma.customerAccount.upsert({
+          where: { email: identity.email },
+          update: {
+            ...(identity.name ? { name: identity.name } : {}),
+            googleSub: identity.sub,
+          },
+          create: { email: identity.email, name: identity.name, googleSub: identity.sub },
+        });
+        const { createHmac } = await import('node:crypto');
+        const body = Buffer.from(
+          JSON.stringify({ customerId: customer.id, email: identity.email, exp: Date.now() + 12 * 3600_000 }),
+        ).toString('base64url');
+        const sig = createHmac('sha256', env.SESSION_SECRET).update(body).digest('base64url');
+        reply.setCookie('mr_customer', `${body}.${sig}`, {
+          httpOnly: true,
+          ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+          sameSite: 'lax',
+          secure: env.NODE_ENV === 'production',
+          path: '/',
+          maxAge: 12 * 3600,
+        });
+        const base = env.APP_BASE_URL ?? '/';
+        const target = new URL(base.startsWith('http') ? base : 'http://local', 'http://local');
+        target.searchParams.set('review', '1');
+        if (saved.next) target.searchParams.set('branch', saved.next.replace(/[^A-Z_]/gi, '').toUpperCase());
+        return reply.redirect(base.startsWith('http') ? target.toString() : `${target.pathname}${target.search}`);
       }
       const user = await loginWithGoogle(identity);
       const token = await createSession(

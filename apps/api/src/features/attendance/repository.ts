@@ -12,9 +12,38 @@ export interface EmployeeWithBranch {
   latitude: number;
   longitude: number;
   geofenceRadiusM: number;
+  authorizedDeviceId: string | null;
+  deviceName: string | null;
+}
+
+export interface BranchRow {
+  id: string;
+  code: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  geofenceRadiusM: number;
 }
 
 export { workDateFor } from '../../time.js';
+
+function shapeBranch(b: {
+  id: string;
+  code: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  geofenceRadiusM: number;
+}): BranchRow {
+  return {
+    id: b.id,
+    code: b.code,
+    name: b.name,
+    latitude: Number(b.latitude),
+    longitude: Number(b.longitude),
+    geofenceRadiusM: b.geofenceRadiusM,
+  };
+}
 
 export const attendanceRepository = {
   async findEmployee(employeeId: string): Promise<EmployeeWithBranch | null> {
@@ -34,7 +63,19 @@ export const attendanceRepository = {
       latitude: Number(employee.branch.latitude),
       longitude: Number(employee.branch.longitude),
       geofenceRadiusM: employee.branch.geofenceRadiusM,
+      authorizedDeviceId: employee.authorizedDeviceId,
+      deviceName: employee.deviceName,
     };
+  },
+
+  async findBranchByCode(code: string): Promise<BranchRow | null> {
+    const b = await prisma.branch.findUnique({ where: { code } });
+    return b ? shapeBranch(b) : null;
+  },
+
+  async listBranches(): Promise<BranchRow[]> {
+    const rows = await prisma.branch.findMany({ orderBy: { code: 'asc' } });
+    return rows.map(shapeBranch);
   },
 
   findForDate(employeeId: string, workDate: Date) {
@@ -57,6 +98,10 @@ export const attendanceRepository = {
     clockInAt: Date | null;
     geofenceDistanceM: number | null;
     lateMinutes: number;
+    branchId?: string | null;
+    coverMode?: string | null;
+    faceImageEnc?: string | null;
+    deviceId?: string | null;
   }) {
     return prisma.attendanceRecord.create({ data });
   },
@@ -68,16 +113,49 @@ export const attendanceRepository = {
     });
   },
 
-  close(recordId: string, clockOutAt: Date) {
-    return prisma.attendanceRecord.update({ where: { id: recordId }, data: { clockOutAt } });
+  close(recordId: string, clockOutAt: Date, overtimeMinutes = 0) {
+    return prisma.attendanceRecord.update({
+      where: { id: recordId },
+      data: { clockOutAt, overtimeMinutes },
+    });
   },
 
-  listRecords(params: { from: Date; to: Date; branchCode?: string; employeeId?: string }) {
+  bindDevice(employeeId: string, deviceId: string, deviceName: string | null) {
+    return prisma.employee.update({
+      where: { id: employeeId },
+      data: { authorizedDeviceId: deviceId, deviceName },
+      select: { id: true, authorizedDeviceId: true, deviceName: true },
+    });
+  },
+
+  clearDevice(employeeId: string) {
+    return prisma.employee.update({
+      where: { id: employeeId },
+      data: { authorizedDeviceId: null, deviceName: null },
+      select: { id: true },
+    });
+  },
+
+  listRecords(params: {
+    from: Date;
+    to: Date;
+    branchCode?: string;
+    branchIds?: string[];
+    employeeId?: string;
+  }) {
     return prisma.attendanceRecord.findMany({
       where: {
         workDate: { gte: params.from, lte: params.to },
         ...(params.employeeId ? { employeeId: params.employeeId } : {}),
         ...(params.branchCode ? { employee: { branch: { code: params.branchCode } } } : {}),
+        ...(params.branchIds && !params.branchIds.includes('*')
+          ? {
+              OR: [
+                { employee: { branchId: { in: params.branchIds } } },
+                { branchId: { in: params.branchIds } },
+              ],
+            }
+          : {}),
       },
       include: {
         employee: {
@@ -85,7 +163,7 @@ export const attendanceRepository = {
             id: true,
             fullName: true,
             role: true,
-            branch: { select: { code: true } },
+            branch: { select: { code: true, name: true } },
           },
         },
       },

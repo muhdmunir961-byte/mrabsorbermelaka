@@ -39,6 +39,62 @@ function emptyYear(year: number): MonthlyPoint[] {
   return Array.from({ length: 12 }, (_, index) => ({ year, month: index + 1, value: 0 }));
 }
 
+/**
+ * Single consolidated analytics view for the current app: attendance, overtime,
+ * jobs, appointments, stock, ratings and documents. No money figures — those
+ * modules are hidden until re-enabled.
+ */
+export async function buildOperationsAnalytics(now = new Date()) {
+  const { prisma } = await import('../../db.js');
+  const today = workDateFor(now);
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const [branches, attendanceToday, otSum, jobsByStatus, appts, lowStock, reviews, pendingDocs] =
+    await Promise.all([
+      prisma.branch.findMany({ orderBy: { code: 'asc' }, select: { id: true, code: true, name: true } }),
+      prisma.attendanceRecord.groupBy({ by: ['state'], where: { workDate: today }, _count: { _all: true } }),
+      prisma.attendanceRecord.aggregate({ where: { workDate: { gte: monthStart } }, _sum: { overtimeMinutes: true } }),
+      prisma.job.groupBy({ by: ['status'], _count: { _all: true } }),
+      prisma.appointment.groupBy({ by: ['status'], _count: { _all: true } }),
+      prisma.stockLevel.findMany({ include: { item: { select: { name: true, minLevel: true } } } }),
+      prisma.branchReview.findMany({ select: { stars: true, branchId: true } }),
+      prisma.leaveRequest.count({ where: { status: 'PENDING' } }),
+    ]);
+  const att = new Map(attendanceToday.map((r) => [r.state, r._count._all]));
+  const jobs = new Map(jobsByStatus.map((r) => [r.status, r._count._all]));
+  const appt = new Map(appts.map((r) => [r.status, r._count._all]));
+  const low = lowStock.filter((r) => r.item.minLevel > 0 && r.quantity <= r.item.minLevel).length;
+  const avgRating = reviews.length ? reviews.reduce((s, r) => s + r.stars, 0) / reviews.length : 0;
+  return {
+    branches: branches.map((b) => ({ code: b.code, name: b.name })),
+    attendance: {
+      present: (att.get('PRESENT') ?? 0) + (att.get('LATE') ?? 0),
+      late: att.get('LATE') ?? 0,
+      onMc: att.get('ON_MC') ?? 0,
+      leave: att.get('LEAVE') ?? 0,
+      absent: att.get('ABSENT') ?? 0,
+    },
+    overtimeMinutesMonth: otSum._sum.overtimeMinutes ?? 0,
+    jobs: {
+      assigned: jobs.get('ASSIGNED') ?? 0,
+      inProgress: jobs.get('IN_PROGRESS') ?? 0,
+      blocked: jobs.get('BLOCKED') ?? 0,
+      completed: jobs.get('COMPLETED') ?? 0,
+    },
+    appointments: {
+      booked: appt.get('BOOKED') ?? 0,
+      arrived: appt.get('ARRIVED') ?? 0,
+      inProgress: appt.get('IN_PROGRESS') ?? 0,
+      done: appt.get('DONE') ?? 0,
+      cancelled: appt.get('CANCELLED') ?? 0,
+      noShow: appt.get('NO_SHOW') ?? 0,
+    },
+    lowStockItems: low,
+    averageRating: Math.round(avgRating * 10) / 10,
+    reviewCount: reviews.length,
+    pendingApprovals: pendingDocs,
+  };
+}
+
 export async function buildDashboard(now = new Date()): Promise<DashboardSummary> {
   const dayStart = workDateFor(now);
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AttendanceState, ClockMethod } from './enums.js';
+import { AttendanceState, BranchCode, ClockMethod } from './enums.js';
 
 export const AttendanceRecord = z.object({
   id: z.uuid(),
@@ -20,6 +20,12 @@ export const ClockInInput = z
     method: ClockMethod,
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
+    /** Branch the employee is clocking in at; defaults to their home branch. */
+    branchCode: BranchCode.optional(),
+    /** COVER or SWAP when working at a branch other than the home branch. */
+    coverMode: z.enum(['COVER', 'SWAP']).optional(),
+    /** Stable browser/device identifier used for device authorisation. */
+    deviceId: z.string().trim().max(120).optional(),
     /** Only required when method is PIN. */
     pin: z
       .string()

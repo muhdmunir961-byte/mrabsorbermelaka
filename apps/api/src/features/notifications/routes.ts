@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { AnnouncementInput } from '@mr/shared';
 import { ADMIN_ROLES, currentUser, requireRole } from '../../auth/guard.js';
+import { forbidden } from '../../errors.js';
 import { parseInput } from '../../validate.js';
 import {
   createAnnouncement,
@@ -12,13 +13,28 @@ import {
   markNotificationRead,
 } from './service.js';
 import { recordAudit } from '../audit/service.js';
+import { runAbsoLiveScan } from './absolive.js';
+import { sendTelegramTest } from '../telegram/service.js';
 
 const NotificationIdParams = z.object({ notificationId: z.uuid() }).strict();
 
 export const notificationRoutes: FastifyPluginAsync = async (app) => {
   app.get('/notifications', async (request) => {
     const user = await currentUser(request);
+    // ABSO scans live state on each poll and raises role-targeted alerts.
+    await runAbsoLiveScan().catch(() => null);
     return listNotifications(user);
+  });
+
+  app.post('/notifications/abso-scan', async (request) => {
+    await currentUser(request);
+    return runAbsoLiveScan();
+  });
+
+  app.post('/notifications/telegram-test', async (request) => {
+    const user = await currentUser(request);
+    if (user.role !== 'PRODUCER') throw forbidden('Hanya PRODUCER boleh uji Telegram');
+    return sendTelegramTest();
   });
 
   app.patch('/notifications/:notificationId/read', async (request) => {

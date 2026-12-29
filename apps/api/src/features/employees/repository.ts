@@ -170,7 +170,7 @@ export const employeeRepository = {
     });
   },
 
-  findBranchByCode(code: 'MELAKA_UTAMA') {
+  findBranchByCode(code: 'MELAKA_UTAMA' | 'SUNGAI_UDANG') {
     return prisma.branch.findUnique({ where: { code }, select: { id: true } });
   },
 

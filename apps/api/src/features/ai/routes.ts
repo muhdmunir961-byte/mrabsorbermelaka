@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { aiChat, getAiConfig, listAiModels, resetAiConfig, saveAiConfig } from './service.js';
+import { aiChat, getAiConfig, listAiModels, liveContext, resetAiConfig, saveAiConfig } from './service.js';
 
 const SaveConfigInput = z
   .object({
@@ -55,6 +55,12 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
   app.post('/config/reset', async (request) => {
     const user = await currentUser(request);
     return resetAiConfig(user);
+  });
+
+  // Live role-scoped grounding data for the ABSO panel.
+  app.get('/context', async (request) => {
+    const user = await currentUser(request);
+    return { summary: await liveContext(user) };
   });
 
   app.post(

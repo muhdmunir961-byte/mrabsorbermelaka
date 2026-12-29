@@ -13,7 +13,7 @@ import {
   JobTransitionInput,
   JobUpdateInput,
 } from '@mr/shared';
-import { currentUser } from '../../auth/guard.js';
+import { currentUser, branchScope } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import {
   assignJob,
@@ -28,19 +28,37 @@ import {
 } from './service.js';
 
 const JobIdParams = z.object({ jobId: z.uuid() }).strict();
+
+async function branchCodesForIds(ids: string[]): Promise<string[]> {
+  const { prisma } = await import('../../db.js');
+  const rows = await prisma.branch.findMany({ where: { id: { in: ids } }, select: { code: true } });
+  return rows.map((r) => r.code);
+}
 const BoardQuery = z.object({ branchCode: BranchCode.optional() }).strict();
 
 export const jobRoutes: FastifyPluginAsync = async (app) => {
   app.get('/board', async (request) => {
-    await currentUser(request);
+    const user = await currentUser(request);
+    const scope = await branchScope(user);
     const { branchCode } = parseInput(BoardQuery, request.query);
-    return getBoard(branchCode);
+    if (scope.all) return getBoard(branchCode);
+    const codes = await branchCodesForIds(scope.branchIds);
+    const boards = await Promise.all(codes.map((code) => getBoard(code)));
+    return {
+      assigned: boards.flatMap((b) => b.assigned),
+      inProgress: boards.flatMap((b) => b.inProgress),
+      completed: boards.flatMap((b) => b.completed),
+    };
   });
 
   app.get('/', async (request) => {
-    await currentUser(request);
+    const user = await currentUser(request);
+    const scope = await branchScope(user);
     const { branchCode } = parseInput(BoardQuery, request.query);
-    return { items: await listJobs(branchCode) };
+    if (scope.all) return { items: await listJobs(branchCode) };
+    const codes = await branchCodesForIds(scope.branchIds);
+    const lists = await Promise.all(codes.map((code) => listJobs(code)));
+    return { items: lists.flat() };
   });
 
   app.get('/services', async (request) => {

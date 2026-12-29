@@ -11,8 +11,10 @@ import { currentUser, requireRole, OPERATIONS_ROLES } from '../../auth/guard.js'
 import { parseInput } from '../../validate.js';
 import {
   approvePurchaseOrder,
+  checkoutItemByQr,
   createInventoryItem,
   createPurchaseOrder,
+  jobStockUsage,
   listInventory,
   listPurchaseOrders,
   receivePurchaseOrder,
@@ -47,6 +49,25 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
     const { itemId } = parseInput(ItemIdParams, request.params);
     const input = parseInput(StockMovementInput, request.body);
     return reply.code(201).send(await recordStockMovement(user, itemId, input));
+  });
+
+  // QR checkout: scanning an item's QR books one unit onto the car being worked on.
+  app.post('/checkout', async (request, reply) => {
+    const user = await requireRole(request, OPERATIONS_ROLES);
+    const input = parseInput(
+      z.object({ qrToken: z.string().trim().min(3).max(120), jobId: z.uuid(), quantity: z.int().min(1).max(100).optional() }).strict(),
+      request.body,
+    );
+    return reply.code(201).send(await checkoutItemByQr(user, input));
+  });
+
+  app.get('/jobs/:jobId/usage', async (request) => {
+    await currentUser(request);
+    const { jobId } = parseInput(
+      z.object({ jobId: z.uuid() }).strict(),
+      request.params,
+    );
+    return { items: await jobStockUsage(jobId) };
   });
 
   app.get('/purchase-orders', async (request) => {

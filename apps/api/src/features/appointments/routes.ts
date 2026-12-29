@@ -21,9 +21,9 @@ const RangeQuery = z
 
 export const appointmentRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async (request) => {
-    await currentUser(request);
+    const user = await currentUser(request);
     const { from, to } = parseInput(RangeQuery, request.query);
-    return { items: await listAppointments(from, to) };
+    return { items: await listAppointments(from, to, user) };
   });
 
   app.post('/', async (request, reply) => {

@@ -26,6 +26,7 @@ model Branch {
   stockMovements StockMovement[]
   purchaseOrders PurchaseOrder[]
   appointments   Appointment[]
+  reviews        BranchReview[]
 }
 
 model Employee {
@@ -51,6 +52,9 @@ model Employee {
   hourlyRateEnc            String
   leaveEntitlementDays     Int      @default(21)
   branchId                 String
+  /// Device bound to this employee for clock-in authorisation (null = none yet).
+  authorizedDeviceId       String?
+  deviceName               String?
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
@@ -168,6 +172,11 @@ model AttendanceRecord {
   clockOutAt        DateTime?
   geofenceDistanceM Int?
   lateMinutes       Int       @default(0)
+  branchId          String?
+  coverMode         String?
+  overtimeMinutes   Int       @default(0)
+  faceImageEnc      String?
+  deviceId          String?
   createdAt         DateTime  @default(now())
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -341,6 +350,12 @@ model InventoryItem {
   name      String
   unit      String   @default("set")
   minLevel  Int      @default(0)
+  imageData String?
+  batchNo   String?
+  seriesNo  String?
+  stockDate String?
+  priceSen  Int      @default(0)
+  qrToken   String?  @unique
   createdAt DateTime @default(now())
 
   levels    StockLevel[]
@@ -368,6 +383,7 @@ model StockMovement {
   delta     Int
   reason    String
   note      String?
+  jobId     String?
   actorId   String?
   createdAt DateTime @default(now())
 
@@ -433,6 +449,8 @@ model CustomerRating {
   comment          String?
   customerName     String?
   phone            String?
+  photoData        String?
+  branchId         String?
   contactedAt      DateTime?
   followUpNote     String?
   createdAt        DateTime  @default(now())
@@ -456,6 +474,8 @@ model Appointment {
   status       String   @default("BOOKED")
   bay          String?
   notes        String?
+  source       String   @default("STAFF")
+  customerEmail String?
   createdAt    DateTime @default(now())
 
   branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -468,4 +488,31 @@ model AppSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+model CustomerAccount {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  googleSub String?  @unique
+  createdAt DateTime @default(now())
+
+  reviews BranchReview[]
+}
+
+model BranchReview {
+  id            String   @id @default(uuid())
+  branchId      String
+  customerId    String?
+  customerEmail String?
+  customerName  String?
+  stars         Int
+  feedback      String?
+  photoData     String?
+  createdAt     DateTime @default(now())
+
+  branch   Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  customer CustomerAccount? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([branchId, createdAt])
 }

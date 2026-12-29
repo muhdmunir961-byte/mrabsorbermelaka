@@ -7,6 +7,7 @@ import { parseInput } from '../../validate.js';
 import {
   getPublicToken,
   issueRatingToken,
+  listBranchReviews,
   listRatings,
   listRatingTokens,
   markRatingFollowUp,
@@ -61,6 +62,12 @@ export const ratingRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async (request) => {
     await requireRole(request, OPERATIONS_ROLES);
     return { items: await listRatings() };
+  });
+
+  // Reviews submitted through the single per-branch customer QR page.
+  app.get('/branch-reviews', async (request) => {
+    await requireRole(request, OPERATIONS_ROLES);
+    return { items: await listBranchReviews() };
   });
 
   app.patch('/:ratingId/follow-up', async (request) => {

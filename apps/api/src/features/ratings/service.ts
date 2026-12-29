@@ -222,6 +222,8 @@ export async function submitRating(rawToken: string, input: RatingSubmitInput) {
         comment: input.comment ?? null,
         customerName: input.customerName ?? row.job.vehicle.customer.name,
         phone: input.phone ?? row.job.vehicle.customer.phone ?? null,
+        photoData: input.photoData ?? null,
+        branchId: row.job.branchId,
       },
     });
   });
@@ -261,6 +263,26 @@ export async function submitRating(rawToken: string, input: RatingSubmitInput) {
   };
 }
 
+/** Branch QR reviews submitted by signed-in customers. */
+export async function listBranchReviews() {
+  const rows = await prisma.branchReview.findMany({
+    include: { branch: { select: { code: true, name: true } } },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    branchCode: row.branch.code,
+    branchName: row.branch.name,
+    stars: row.stars,
+    feedback: row.feedback,
+    customerName: row.customerName,
+    customerEmail: row.customerEmail,
+    photoData: row.photoData,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
 export async function listRatings() {
   const rows = await prisma.customerRating.findMany({
     include: {
@@ -293,6 +315,7 @@ export async function listRatings() {
     cleanlinessScore: row.cleanlinessScore,
     valueScore: row.valueScore,
     comment: row.comment,
+    photoData: row.photoData,
     customerName: row.customerName,
     phone: row.phone,
     contactedAt: row.contactedAt ? row.contactedAt.toISOString() : null,

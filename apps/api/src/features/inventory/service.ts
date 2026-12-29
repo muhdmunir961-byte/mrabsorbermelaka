@@ -6,6 +6,7 @@ import type {
 } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { prisma } from '../../db.js';
+import { randomBytes } from 'node:crypto';
 import { conflict, forbidden, notFound, validationFailed } from '../../errors.js';
 import { recordAudit } from '../audit/service.js';
 
@@ -46,6 +47,12 @@ export async function listInventory() {
         name: item.name,
         unit: item.unit,
         minLevel: item.minLevel,
+        imageData: item.imageData,
+        batchNo: item.batchNo,
+        seriesNo: item.seriesNo,
+        stockDate: item.stockDate,
+        priceSen: item.priceSen,
+        qrToken: item.qrToken,
         totalQuantity: total,
         low: total <= item.minLevel,
         levels: byBranch,
@@ -67,6 +74,12 @@ export async function createInventoryItem(user: SessionUser, input: InventoryIte
       name: input.name,
       unit: input.unit,
       minLevel: input.minLevel,
+      imageData: input.imageData ?? null,
+      batchNo: input.batchNo ?? null,
+      seriesNo: input.seriesNo ?? null,
+      stockDate: input.stockDate ?? new Date().toISOString().slice(0, 10),
+      priceSen: input.priceSen ?? 0,
+      qrToken: `MRST-${randomBytes(8).toString('hex').toUpperCase()}`,
       levels: {
         create: branches.map((b) => ({
           branchId: b.id,
@@ -114,6 +127,16 @@ export async function recordStockMovement(
       update: { quantity: next },
       create: { itemId, branchId: branch.id, quantity: next },
     });
+    if (input.jobId) {
+      const job = await tx.job.findUnique({
+        where: { id: input.jobId },
+        select: { id: true, branchId: true },
+      });
+      if (!job) throw notFound('Job tidak dijumpai');
+      if (job.branchId !== branch.id) {
+        throw validationFailed([{ path: 'jobId', message: 'Job ini bukan daripada cawangan ini.' }]);
+      }
+    }
     return tx.stockMovement.create({
       data: {
         itemId,
@@ -121,6 +144,7 @@ export async function recordStockMovement(
         delta: input.delta,
         reason: input.reason,
         note: input.note ?? null,
+        jobId: input.jobId ?? null,
         actorId: user.employeeId,
       },
     });
@@ -131,7 +155,12 @@ export async function recordStockMovement(
     action: 'STOCK_MOVEMENT',
     entityType: 'InventoryItem',
     entityId: itemId,
-    metadata: { branch: input.branchCode, delta: input.delta, reason: input.reason },
+    metadata: {
+      branch: input.branchCode,
+      delta: input.delta,
+      reason: input.reason,
+      jobId: input.jobId ?? null,
+    },
   });
   return {
     id: created.id,
@@ -139,8 +168,71 @@ export async function recordStockMovement(
     branchCode: input.branchCode,
     delta: created.delta,
     reason: created.reason,
+    jobId: created.jobId ?? null,
     createdAt: created.createdAt.toISOString(),
   };
+}
+
+/**
+ * QR checkout: scanning an item's QR code takes one unit out of the job's
+ * branch stock and books it against the car currently being worked on.
+ */
+export async function checkoutItemByQr(
+  user: SessionUser,
+  input: { qrToken: string; jobId: string; quantity?: number },
+) {
+  assertManager(user);
+  const item = await prisma.inventoryItem.findFirst({
+    where: { OR: [{ qrToken: input.qrToken.trim() }, { sku: input.qrToken.trim() }] },
+  });
+  if (!item) throw notFound('QR stok tidak dikenali');
+  const job = await prisma.job.findUnique({
+    where: { id: input.jobId },
+    include: { branch: { select: { code: true, name: true } } },
+  });
+  if (!job) throw notFound('Job tidak dijumpai');
+  const qty = Math.max(1, Math.min(input.quantity ?? 1, 100));
+  const branchCode = (await prisma.branch.findUnique({ where: { id: job.branchId } }))?.code;
+  if (!branchCode) throw notFound('Cawangan job tidak dijumpai');
+  const movement = await recordStockMovement(user, item.id, {
+    branchCode: branchCode as 'MELAKA_UTAMA' | 'SUNGAI_UDANG',
+    delta: -qty,
+    reason: 'USE',
+    note: `Dipakai pada job ${job.id}`,
+    jobId: job.id,
+  });
+  const level = await prisma.stockLevel.findFirst({
+    where: { itemId: item.id, branchId: job.branchId },
+  });
+  return {
+    itemId: item.id,
+    itemName: item.name,
+    sku: item.sku,
+    batchNo: item.batchNo,
+    quantity: qty,
+    remaining: level?.quantity ?? 0,
+    branchName: job.branch.name,
+    jobId: job.id,
+    movementId: movement.id,
+  };
+}
+
+export async function jobStockUsage(jobId: string) {
+  const rows = await prisma.stockMovement.findMany({
+    where: { jobId },
+    include: { item: { select: { name: true, sku: true, unit: true, batchNo: true } } },
+    orderBy: { createdAt: 'desc' },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    itemId: row.itemId,
+    name: row.item.name,
+    sku: row.item.sku,
+    batchNo: row.item.batchNo,
+    quantity: Math.abs(row.delta),
+    createdAt: row.createdAt.toISOString(),
+    note: row.note,
+  }));
 }
 
 export async function listPurchaseOrders() {

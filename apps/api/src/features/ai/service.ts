@@ -3,6 +3,8 @@ import { forbidden } from '../../errors.js';
 import { readSetting, setSetting } from '../settings/service.js';
 import { recordAudit } from '../audit/service.js';
 import { prisma } from '../../db.js';
+import { branchScope } from '../../auth/guard.js';
+import { workDateFor } from '../../time.js';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
@@ -144,10 +146,42 @@ export async function listAiModels(
   return { models, baseUrl };
 }
 
+/** Live, role-scoped snapshot of the workshop that ABSO uses as grounding context. */
+export async function liveContext(user: SessionUser): Promise<string> {
+  const scope = await branchScope(user);
+  const branchWhere = scope.all ? {} : { branchId: { in: scope.branchIds } };
+  const today = workDateFor();
+  const [activeJobs, late, present, lowStock, pendingLeave, appts, blocked] = await Promise.all([
+    prisma.job.count({ where: { ...branchWhere, status: { in: ['ASSIGNED', 'IN_PROGRESS', 'BLOCKED'] } } }),
+    prisma.attendanceRecord.count({ where: { workDate: today, state: 'LATE' } }),
+    prisma.attendanceRecord.count({ where: { workDate: today, clockInAt: { not: null } } }),
+    prisma.stockLevel.findMany({
+      where: { item: { minLevel: { gt: 0 } } },
+      include: { item: { select: { name: true, minLevel: true } } },
+      take: 20,
+    }),
+    prisma.leaveRequest.count({ where: { status: 'PENDING' } }),
+    prisma.appointment.count({ where: { ...branchWhere, status: { in: ['BOOKED', 'ARRIVED'] } } }),
+    prisma.job.count({ where: { ...branchWhere, status: 'BLOCKED' } }),
+  ]);
+  const low = lowStock.filter((row) => row.quantity <= row.item.minLevel);
+  const lowText =
+    low.length > 0
+      ? low.map((row) => `${row.item.name} (${row.quantity} <= ${row.item.minLevel})`).join(', ')
+      : 'tiada';
+  return [
+    `Kehadiran hari ini: ${present} pekerja sudah daftar masuk, ${late} lewat.`,
+    `Job aktif: ${activeJobs} (${blocked} tersekat).`,
+    `Temujanji aktif: ${appts}.`,
+    `Permohonan menunggu kelulusan: ${pendingLeave}.`,
+    `Stok rendah: ${lowText}.`,
+  ].join(' ');
+}
+
 export async function aiChat(
-  _user: SessionUser,
+  user: SessionUser,
   input: { message: string; history?: { role: 'user' | 'assistant'; content: string }[] },
-): Promise<{ reply: string; model: string }> {
+): Promise<{ reply: string; model?: string }> {
   const [apiKey, baseUrl, model] = await Promise.all([
     readSetting('ai.apiKey'),
     readSetting('ai.baseUrl'),
@@ -159,11 +193,13 @@ export async function aiChat(
     );
   }
   const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
+  const context = await liveContext(user).catch(() => '');
   const messages = [
     {
       role: 'system',
       content:
-        'Anda ialah ABSO, pembantu dalaman sistem HR dan operasi bengkel MR Absorber Melaka. Jawab ringkas dan tepat dalam Bahasa Melayu.',
+        'Anda ialah ABSO, pembantu dalaman sistem HR dan operasi bengkel MR Absorber Melaka. Jawab ringkas dan tepat dalam Bahasa Melayu. Jangan luluskan cuti, gaji, bayaran atau padam data — manusia pegang butang. Data langsung sistem: ' +
+        context,
     },
     ...(input.history ?? []).slice(-10),
     { role: 'user', content: input.message },
@@ -190,5 +226,7 @@ export async function aiChat(
   }
   const reply = data?.choices?.[0]?.message?.content?.trim();
   if (!reply) throw new Error('AI provider returned an empty reply');
-  return { reply, model: model ?? DEFAULT_MODEL };
+  // The model/provider stays private: only PRODUCER sees which model answered.
+  if (user.role === 'PRODUCER') return { reply, model: model ?? DEFAULT_MODEL };
+  return { reply };
 }

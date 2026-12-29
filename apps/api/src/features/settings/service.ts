@@ -14,9 +14,6 @@ const PUBLIC_KEYS = new Set([
   'statutory.period',
   'company.name',
   'company.branchLabel',
-  'ai.model',
-  'ai.provider',
-  'ai.configured',
 ]);
 
 /** API keys, tokens and AI credentials: PRODUCER only, encrypted at rest. */
@@ -24,6 +21,7 @@ export function isSecretKey(key: string): boolean {
   return (
     /^ai\.apiKey$/i.test(key) ||
     /^ai\./i.test(key) ||
+    /^telegram\./i.test(key) ||
     /^secret\./i.test(key) ||
     /(apikey|api_key|token|secret|password)$/i.test(key)
   );

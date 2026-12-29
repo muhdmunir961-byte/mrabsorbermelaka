@@ -70,6 +70,11 @@ export const InventoryItemInput = z
     unit: z.string().trim().min(1).max(20).default('set'),
     minLevel: z.int().nonnegative().default(0),
     opening: z.record(z.string(), z.int().nonnegative()).optional(),
+    imageData: z.string().max(1_500_000).optional(),
+    batchNo: z.string().trim().max(60).optional(),
+    seriesNo: z.string().trim().max(60).optional(),
+    stockDate: z.string().trim().max(20).optional(),
+    priceSen: Sen.optional(),
   })
   .strict();
 export type InventoryItemInput = z.infer<typeof InventoryItemInput>;
@@ -80,6 +85,7 @@ export const StockMovementInput = z
     delta: z.int().min(-100_000).max(100_000),
     reason: z.enum(['USE', 'RECEIVE', 'ADJUST', 'TRANSFER_IN', 'TRANSFER_OUT', 'COUNT']),
     note: z.string().trim().max(300).optional(),
+    jobId: z.uuid().optional(),
   })
   .strict()
   .refine((value) => value.delta !== 0, { message: 'Delta cannot be zero', path: ['delta'] });
@@ -122,6 +128,7 @@ export const RatingSubmitInput = z
     comment: z.string().trim().max(1000).optional(),
     customerName: z.string().trim().max(120).optional(),
     phone: z.string().trim().max(30).optional(),
+    photoData: z.string().max(1_500_000).optional(),
   })
   .strict();
 export type RatingSubmitInput = z.infer<typeof RatingSubmitInput>;
@@ -180,6 +187,11 @@ export const InventoryItemUpdateInput = z
     name: z.string().trim().min(2).max(120).optional(),
     unit: z.string().trim().min(1).max(20).optional(),
     minLevel: z.int().nonnegative().optional(),
+    imageData: z.string().max(1_500_000).nullable().optional(),
+    batchNo: z.string().trim().max(60).nullable().optional(),
+    seriesNo: z.string().trim().max(60).nullable().optional(),
+    stockDate: z.string().trim().max(20).nullable().optional(),
+    priceSen: Sen.optional(),
   })
   .strict();
 export type InventoryItemUpdateInput = z.infer<typeof InventoryItemUpdateInput>;

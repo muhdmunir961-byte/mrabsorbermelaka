@@ -2,17 +2,19 @@ import type { AttendanceState, ClockInInput } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound, unauthenticated, validationFailed } from '../../errors.js';
 import { verifyPin } from '../../auth/pin.js';
-import { matchEnrollment } from '../../face/matcher.js';
+import { describeFace, matchEnrollment } from '../../face/matcher.js';
+import { checkOval } from '../face/service.js';
 import { faceRepository } from '../face/repository.js';
-import { decryptField } from '../../crypto/field.js';
-import { attendanceRepository as repo, workDateFor } from './repository.js';
+import { decryptField, encryptField } from '../../crypto/field.js';
+import { prisma } from '../../db.js';
+import { attendanceRepository as repo, workDateFor, type BranchRow } from './repository.js';
 import { recordAudit } from '../audit/service.js';
 import { verifyBiometricForClockIn } from '../passkeys/service.js';
-
-/** The workshop opens at 09:00 in Melaka; anything after that is late. */
-const SHIFT_START_MINUTES = 9 * 60;
+import { notifyClockInTelegram } from '../telegram/service.js';
 
 const EARTH_RADIUS_M = 6_371_000;
+const DEFAULT_SHIFT_START = '08:30';
+const DEFAULT_SHIFT_END = '18:30';
 
 export function haversineMeters(
   fromLat: number,
@@ -41,6 +43,60 @@ function localMinutesOfDay(instant: Date): number {
   return Number(hour) * 60 + Number(minute);
 }
 
+function parseClock(value: string | null | undefined, fallback: string): number {
+  const raw = (value ?? fallback).trim();
+  const [h, m] = raw.split(':');
+  return Number(h ?? '0') * 60 + Number(m ?? '0');
+}
+
+/** Shift hours configured for a branch (app settings shift.<CODE>.start/end). */
+async function shiftForBranch(code: string): Promise<{ start: number; end: number }> {
+  const rows = await prisma.appSetting.findMany({
+    where: { key: { in: [`shift.${code}.start`, `shift.${code}.end`] } },
+  });
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    start: parseClock(map.get(`shift.${code}.start`), DEFAULT_SHIFT_START),
+    end: parseClock(map.get(`shift.${code}.end`), DEFAULT_SHIFT_END),
+  };
+}
+
+/** Overtime minutes worked past the branch shift end. */
+export function overtimeMinutesFor(clockOutAt: Date, shiftEndMinutes: number): number {
+  const over = localMinutesOfDay(clockOutAt) - shiftEndMinutes;
+  return over > 0 ? over : 0;
+}
+
+function branchDistance(branch: BranchRow, lat: number, lon: number): number {
+  return haversineMeters(lat, lon, branch.latitude, branch.longitude);
+}
+
+/**
+ * Clock in or out with one action: if today's record has no clock-out yet it is
+ * closed (clock out), otherwise a new record is opened (clock in).
+ */
+export async function clockToggle(user: SessionUser, input: ClockInInput, now = new Date()) {
+  const workDate = workDateFor(now);
+  const open = await repo.openForDate(user.employeeId, workDate);
+  if (open && open.clockInAt) {
+    const branch = open.branchId
+      ? await prisma.branch.findUnique({ where: { id: open.branchId } })
+      : null;
+    const shift = await shiftForBranch(branch?.code ?? 'MELAKA_UTAMA');
+    const record = await repo.close(open.id, now, overtimeMinutesFor(now, shift.end));
+    await recordAudit({
+      actor: user,
+      action: 'CLOCK_OUT',
+      entityType: 'AttendanceRecord',
+      entityId: record.id,
+      metadata: { overtimeMinutes: record.overtimeMinutes },
+    });
+    return { action: 'CLOCK_OUT' as const, record };
+  }
+  const record = await clockIn(user, input, now);
+  return { action: 'CLOCK_IN' as const, record };
+}
+
 export async function clockIn(user: SessionUser, input: ClockInInput, now = new Date()) {
   const employee = await repo.findEmployee(user.employeeId);
   if (!employee) throw notFound('Your employee record could not be found');
@@ -49,9 +105,23 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
   const existing = await repo.findForDate(employee.id, workDate);
   if (existing?.clockInAt) throw conflict('You have already clocked in today');
 
-  // Only a foreman or above may record attendance on behalf of someone else.
   if (input.method === 'MANUAL') {
     throw forbidden('Manual attendance must be recorded by a foreman');
+  }
+
+  // Which branch is being clocked in at: the chosen one, else the home branch.
+  const targetBranch =
+    (input.branchCode ? await repo.findBranchByCode(input.branchCode) : null) ??
+    (await repo.findBranchByCode(employee.branchCode));
+  if (!targetBranch) throw notFound('Cawangan tidak dijumpai');
+  const isOtherBranch = targetBranch.id !== employee.branchId;
+  if (isOtherBranch && !input.coverMode) {
+    throw validationFailed([
+      {
+        path: 'coverMode',
+        message: 'Pilih mod COVER atau SWAP untuk daftar masuk di cawangan lain.',
+      },
+    ]);
   }
 
   if (input.method === 'PIN') {
@@ -68,6 +138,12 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
         'Face enrolment required',
       );
     }
+    // The face must sit inside the oval guide before the descriptor is compared.
+    const described = await describeFace(input.faceImage ?? '');
+    const oval = checkOval(described);
+    if (!oval.ok) {
+      throw validationFailed([{ path: 'faceImage', message: oval.message }], 'Face not in oval');
+    }
     const stored = decryptField(enrollment.descriptorEnc);
     const result = await matchEnrollment(stored, input.faceImage ?? '', undefined);
     if (!result.faceFound || !result.match) {
@@ -77,26 +153,41 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
     throw validationFailed([{ path: 'method', message: 'Kaedah daftar masuk tidak sah.' }]);
   }
 
-  const distance = haversineMeters(
-    input.latitude,
-    input.longitude,
-    employee.latitude,
-    employee.longitude,
-  );
-
-  if (distance > employee.geofenceRadiusM) {
+  const distance = branchDistance(targetBranch, input.latitude, input.longitude);
+  if (distance > targetBranch.geofenceRadiusM) {
     throw validationFailed(
       [
         {
           path: 'location',
-          message: `You are ${distance} m from ${employee.branchName}. Clock in within ${employee.geofenceRadiusM} m.`,
+          message: `Anda ${distance} m dari ${targetBranch.name}. Daftar masuk perlu dalam ${targetBranch.geofenceRadiusM} m.`,
         },
       ],
       'Outside the workshop geofence',
     );
   }
 
-  const lateMinutes = Math.max(localMinutesOfDay(now) - SHIFT_START_MINUTES, 0);
+  // Device authorisation: the first clock-in binds this device; a different
+  // device is refused until HR clears the old binding.
+  const deviceId = input.deviceId?.trim() || null;
+  if (deviceId) {
+    if (!employee.authorizedDeviceId) {
+      await repo.bindDevice(employee.id, deviceId, null);
+    } else if (employee.authorizedDeviceId !== deviceId) {
+      await recordAudit({
+        actor: user,
+        action: 'DEVICE_REFUSED',
+        entityType: 'Employee',
+        entityId: employee.id,
+        metadata: { deviceId },
+      });
+      throw forbidden(
+        'Peranti ini belum dibenarkan. Minta HR daftar peranti baharu sebelum daftar masuk.',
+      );
+    }
+  }
+
+  const shift = await shiftForBranch(targetBranch.code);
+  const lateMinutes = Math.max(localMinutesOfDay(now) - shift.start, 0);
 
   const record = await repo.create({
     employeeId: employee.id,
@@ -106,14 +197,38 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
     clockInAt: now,
     geofenceDistanceM: distance,
     lateMinutes,
+    branchId: targetBranch.id,
+    coverMode: isOtherBranch ? (input.coverMode ?? null) : null,
+    faceImageEnc: input.method === 'FACE' && input.faceImage ? encryptField(input.faceImage) : null,
+    deviceId,
   });
   await recordAudit({
     actor: user,
     action: 'CLOCK_IN',
     entityType: 'AttendanceRecord',
     entityId: record.id,
-    metadata: { state: record.state, method: record.method, lateMinutes },
+    metadata: {
+      state: record.state,
+      method: record.method,
+      lateMinutes,
+      branch: targetBranch.code,
+      coverMode: record.coverMode,
+      distance,
+    },
   });
+
+  // Telegram gets every clock-in (name, branch, time, status, distance) plus the face photo.
+  void notifyClockInTelegram({
+    employeeName: employee.fullName,
+    branchName: targetBranch.name,
+    method: input.method,
+    state: record.state,
+    clockInAt: now,
+    distanceM: distance,
+    coverMode: record.coverMode,
+    faceImageData: input.method === 'FACE' ? (input.faceImage ?? null) : null,
+  }).catch(() => null);
+
   return record;
 }
 
@@ -121,12 +236,17 @@ export async function clockOut(user: SessionUser, now = new Date()) {
   const workDate = workDateFor(now);
   const open = await repo.openForDate(user.employeeId, workDate);
   if (!open) throw notFound('There is no open attendance record for today');
-  const record = await repo.close(open.id, now);
+  const branch = open.branchId
+    ? await prisma.branch.findUnique({ where: { id: open.branchId } })
+    : null;
+  const shift = await shiftForBranch(branch?.code ?? 'MELAKA_UTAMA');
+  const record = await repo.close(open.id, now, overtimeMinutesFor(now, shift.end));
   await recordAudit({
     actor: user,
     action: 'CLOCK_OUT',
     entityType: 'AttendanceRecord',
     entityId: record.id,
+    metadata: { overtimeMinutes: record.overtimeMinutes },
   });
   return record;
 }
@@ -141,6 +261,9 @@ export async function todaySummary(user: SessionUser, now = new Date()) {
 export async function myRecordToday(user: SessionUser, now = new Date()) {
   const record = await repo.findForDate(user.employeeId, workDateFor(now));
   if (!record) return null;
+  const branch = record.branchId
+    ? await prisma.branch.findUnique({ where: { id: record.branchId } })
+    : null;
   return {
     id: record.id,
     state: record.state,
@@ -149,22 +272,53 @@ export async function myRecordToday(user: SessionUser, now = new Date()) {
     clockOutAt: record.clockOutAt ? record.clockOutAt.toISOString() : null,
     lateMinutes: record.lateMinutes,
     geofenceDistanceM: record.geofenceDistanceM,
+    overtimeMinutes: record.overtimeMinutes,
+    coverMode: record.coverMode,
+    branchCode: branch?.code ?? null,
+    branchName: branch?.name ?? null,
   };
 }
 
 /**
- * What the clock-in screen needs before the employee acts: which branch they
- * belong to and how far the geofence reaches. No coordinates are exposed.
+ * What the clock-in screen needs before the employee acts: every branch with its
+ * real coordinates and geofence radius, the home branch, and shift hours.
  */
 export async function myClockContext(user: SessionUser) {
   const employee = await repo.findEmployee(user.employeeId);
   if (!employee) throw notFound('Your employee record could not be found');
+  const branches = await repo.listBranches();
+  const settings = await prisma.appSetting.findMany({ where: { key: { startsWith: 'shift.' } } });
+  const map = new Map(settings.map((r) => [r.key, r.value]));
   return {
     branchName: employee.branchName,
     branchCode: employee.branchCode,
     geofenceRadiusM: employee.geofenceRadiusM,
-    shiftStartLabel: '09:00',
+    deviceId: employee.authorizedDeviceId,
+    branches: branches.map((b) => ({
+      code: b.code,
+      name: b.name,
+      latitude: b.latitude,
+      longitude: b.longitude,
+      geofenceRadiusM: b.geofenceRadiusM,
+      shiftStart: map.get(`shift.${b.code}.start`) ?? DEFAULT_SHIFT_START,
+      shiftEnd: map.get(`shift.${b.code}.end`) ?? DEFAULT_SHIFT_END,
+    })),
   };
+}
+
+/** HR/owner clears the bound device so the employee can register a new one. */
+export async function clearEmployeeDevice(actor: SessionUser, employeeId: string) {
+  if (!['ADMIN_HR', 'OWNER', 'PRODUCER'].includes(actor.role)) {
+    throw forbidden('Hanya Admin/HR atau Pemilik boleh reset peranti');
+  }
+  await repo.clearDevice(employeeId);
+  await recordAudit({
+    actor,
+    action: 'DEVICE_RESET',
+    entityType: 'Employee',
+    entityId: employeeId,
+  });
+  return { ok: true };
 }
 
 export async function recordManualAttendance(
@@ -193,6 +347,7 @@ export async function recordManualAttendance(
         clockInAt: null,
         geofenceDistanceM: null,
         lateMinutes: 0,
+        branchId: employee.branchId,
       });
   await recordAudit({
     actor,
@@ -242,5 +397,7 @@ export async function attendanceRecords(
     clockOutAt: row.clockOutAt ? row.clockOutAt.toISOString() : null,
     geofenceDistanceM: row.geofenceDistanceM,
     lateMinutes: row.lateMinutes,
+    overtimeMinutes: row.overtimeMinutes,
+    coverMode: row.coverMode,
   }));
 }

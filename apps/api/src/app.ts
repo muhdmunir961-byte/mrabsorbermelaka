@@ -14,6 +14,7 @@ import { toErrorDetails } from './validate.js';
 import { analyticsRoutes } from './features/analytics/routes.js';
 import { auditRoutes } from './features/audit/routes.js';
 import { branchRoutes } from './features/branches/routes.js';
+import { publicRoutes } from './features/branches/public.js';
 import { ratingRoutes } from './features/ratings/routes.js';
 import { inventoryRoutes } from './features/inventory/routes.js';
 import { appointmentRoutes } from './features/appointments/routes.js';
@@ -204,6 +205,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(notificationRoutes);
       await scope.register(auditRoutes, { prefix: '/audit' });
       await scope.register(branchRoutes, { prefix: '/branches' });
+      await scope.register(publicRoutes, { prefix: '/public' });
       await scope.register(ratingRoutes, { prefix: '/ratings' });
       await scope.register(inventoryRoutes, { prefix: '/inventory' });
       await scope.register(appointmentRoutes, { prefix: '/appointments' });

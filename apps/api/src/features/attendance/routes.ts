@@ -11,8 +11,10 @@ import { z } from 'zod';
 import { parseInput } from '../../validate.js';
 import {
   attendanceRecords,
+  clearEmployeeDevice,
   clockIn,
   clockOut,
+  clockToggle,
   myClockContext,
   myRecordToday,
   recordManualAttendance,
@@ -25,6 +27,19 @@ export const attendanceRoutes: FastifyPluginAsync = async (app) => {
     const input = parseInput(ClockInInput, request.body);
     const record = await clockIn(user, input);
     return reply.code(201).send(record);
+  });
+
+  // One-tap attendance: opens a record when none is open, closes it when one is.
+  app.post('/toggle', { bodyLimit: 4_500_000 }, async (request, reply) => {
+    const user = await currentUser(request);
+    const input = parseInput(ClockInInput, request.body);
+    return reply.code(200).send(await clockToggle(user, input));
+  });
+
+  app.post('/device/reset/:employeeId', async (request) => {
+    const actor = await currentUser(request);
+    const { employeeId } = parseInput(z.object({ employeeId: z.uuid() }).strict(), request.params);
+    return clearEmployeeDevice(actor, employeeId);
   });
 
   app.post('/clock-out', async (request, reply) => {
