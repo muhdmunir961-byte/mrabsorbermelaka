@@ -45,7 +45,14 @@ export const passkeyRoutes: FastifyPluginAsync = async (app) => {
   app.post(
     '/login/options',
     { config: { rateLimit: { max: 30, timeWindow: '5 minutes' } } },
-    async () => beginLogin(),
+    async (request) => {
+      const body = (request.body ?? {}) as { credentialId?: unknown };
+      const credentialId =
+        typeof body.credentialId === 'string' && body.credentialId.length <= 1024
+          ? body.credentialId
+          : undefined;
+      return beginLogin(credentialId);
+    },
   );
 
   app.post(

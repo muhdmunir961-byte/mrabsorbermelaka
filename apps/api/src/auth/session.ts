@@ -4,10 +4,10 @@ import { env } from '../env.js';
 import { prisma } from '../db.js';
 
 export const SESSION_COOKIE = 'mr_session';
-/** Absolute lifetime of a session (12 hours). */
-const MAX_AGE_SECONDS = 60 * 60 * 12;
+/** Absolute lifetime of a session (30 days), so an installed PWA stays signed in. */
+const MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 /** A session unused for this long is revoked, even before its absolute expiry. */
-const IDLE_TIMEOUT_SECONDS = 60 * 60 * 2;
+const IDLE_TIMEOUT_SECONDS = 60 * 60 * 24 * 7;
 /** lastSeenAt is written at most this often, to keep Turso writes low. */
 const LAST_SEEN_WRITE_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -185,8 +185,9 @@ export const sessionCookieOptions = {
   sameSite: 'lax' as const,
   secure: env.NODE_ENV === 'production',
   path: '/',
-  // Session cookie (no Max-Age/Expires): closing the browser clears it.
-  // Server-side idle timeout and absolute expiry still apply as a second layer.
+  // Persistent so an installed PWA is not signed out every time Android closes
+  // it. Server-side absolute and idle expiry still cap the session.
+  maxAge: MAX_AGE_SECONDS,
 };
 
 /** Options for clearing the cookie: domain/path/secure must match the original. */

@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { prisma } from './db.js';
 import { env } from './env.js';
+import { warmFaceMatcher } from './face/matcher.js';
 
 const app = await buildApp();
 
@@ -18,6 +19,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 try {
   await app.listen({ port: env.API_PORT, host: env.API_HOST });
+  warmFaceMatcher();
 } catch (error) {
   app.log.error({ err: error }, 'failed to start');
   process.exitCode = 1;

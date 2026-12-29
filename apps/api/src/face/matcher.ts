@@ -173,6 +173,11 @@ async function getMatcher(): Promise<Matcher> {
   return matcherPromise;
 }
 
+/** Starts Chromium and loads the models so the first employee scan is not slow. */
+export function warmFaceMatcher(): void {
+  void getMatcher().catch(() => null);
+}
+
 export interface FaceDescribeResult {
   faceFound: boolean;
   descriptor: number[] | null;

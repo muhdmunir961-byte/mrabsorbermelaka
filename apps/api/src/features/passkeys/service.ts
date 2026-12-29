@@ -90,7 +90,9 @@ export async function beginRegistration(user: SessionUser) {
     // residentKey "required" can time out with NotAllowedError when Chrome
     // routes the passkey through Google Password Manager / screen lock.
     authenticatorSelection: {
-      residentKey: 'preferred',
+      // Discoverable (resident) credential is required for the passwordless
+      // "Buka dengan Face ID" button, which does not know the user's ID yet.
+      residentKey: 'required',
       userVerification: 'required',
     },
     excludeCredentials: existing.map((cred) => ({
@@ -187,12 +189,13 @@ export async function removePasskey(user: SessionUser, passkeyId: string) {
   return { removed: true };
 }
 
-export async function beginLogin() {
+export async function beginLogin(credentialId?: string) {
   const { rpID } = relyingParty();
   const options = await generateAuthenticationOptions({
     rpID,
     userVerification: 'required',
     timeout: 180_000,
+    ...(credentialId ? { allowCredentials: [{ id: credentialId }] } : {}),
   });
   await prisma.passkeyChallenge.create({
     data: {
