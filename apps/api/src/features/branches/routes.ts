@@ -12,8 +12,14 @@ const BranchUpdateInput = z
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
     geofenceRadiusM: z.int().min(30).max(2000).optional(),
-    shiftStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-    shiftEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    shiftStart: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .optional(),
+    shiftEnd: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .optional(),
   })
   .strict();
 
@@ -75,7 +81,9 @@ export const branchRoutes: FastifyPluginAsync = async (app) => {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
           ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
-          ...(input.geofenceRadiusM !== undefined ? { geofenceRadiusM: input.geofenceRadiusM } : {}),
+          ...(input.geofenceRadiusM !== undefined
+            ? { geofenceRadiusM: input.geofenceRadiusM }
+            : {}),
         },
       });
     }

@@ -50,9 +50,19 @@ export async function buildOperationsAnalytics(now = new Date()) {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const [branches, attendanceToday, otSum, jobsByStatus, appts, lowStock, reviews, pendingDocs] =
     await Promise.all([
-      prisma.branch.findMany({ orderBy: { code: 'asc' }, select: { id: true, code: true, name: true } }),
-      prisma.attendanceRecord.groupBy({ by: ['state'], where: { workDate: today }, _count: { _all: true } }),
-      prisma.attendanceRecord.aggregate({ where: { workDate: { gte: monthStart } }, _sum: { overtimeMinutes: true } }),
+      prisma.branch.findMany({
+        orderBy: { code: 'asc' },
+        select: { id: true, code: true, name: true },
+      }),
+      prisma.attendanceRecord.groupBy({
+        by: ['state'],
+        where: { workDate: today },
+        _count: { _all: true },
+      }),
+      prisma.attendanceRecord.aggregate({
+        where: { workDate: { gte: monthStart } },
+        _sum: { overtimeMinutes: true },
+      }),
       prisma.job.groupBy({ by: ['status'], _count: { _all: true } }),
       prisma.appointment.groupBy({ by: ['status'], _count: { _all: true } }),
       prisma.stockLevel.findMany({ include: { item: { select: { name: true, minLevel: true } } } }),

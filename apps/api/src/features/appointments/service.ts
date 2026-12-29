@@ -34,11 +34,18 @@ function toView(row: {
   };
 }
 
-export async function listAppointments(from?: string, to?: string, user?: { employeeId: string; role: string }) {
+export async function listAppointments(
+  from?: string,
+  to?: string,
+  user?: { employeeId: string; role: string },
+) {
   let branchIds: string[] | null = null;
   if (user && !['ADMIN_HR', 'OWNER', 'PRODUCER', 'FOREMAN'].includes(user.role)) {
     const { prisma } = await import('../../db.js');
-    const me = await prisma.employee.findUnique({ where: { id: user.employeeId }, select: { branchId: true } });
+    const me = await prisma.employee.findUnique({
+      where: { id: user.employeeId },
+      select: { branchId: true },
+    });
     branchIds = me ? [me.branchId] : [];
   }
   const rows = await prisma.appointment.findMany({

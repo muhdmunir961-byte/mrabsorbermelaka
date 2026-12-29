@@ -152,7 +152,9 @@ export async function liveContext(user: SessionUser): Promise<string> {
   const branchWhere = scope.all ? {} : { branchId: { in: scope.branchIds } };
   const today = workDateFor();
   const [activeJobs, late, present, lowStock, pendingLeave, appts, blocked] = await Promise.all([
-    prisma.job.count({ where: { ...branchWhere, status: { in: ['ASSIGNED', 'IN_PROGRESS', 'BLOCKED'] } } }),
+    prisma.job.count({
+      where: { ...branchWhere, status: { in: ['ASSIGNED', 'IN_PROGRESS', 'BLOCKED'] } },
+    }),
     prisma.attendanceRecord.count({ where: { workDate: today, state: 'LATE' } }),
     prisma.attendanceRecord.count({ where: { workDate: today, clockInAt: { not: null } } }),
     prisma.stockLevel.findMany({

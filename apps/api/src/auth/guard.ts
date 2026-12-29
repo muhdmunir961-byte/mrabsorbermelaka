@@ -59,7 +59,6 @@ export const OPERATIONS_ROLES: readonly Role[] = [
   'PRODUCER',
 ] as const;
 
-
 /** Roles that may see every branch. Every other role is locked to its own branch. */
 export const ALL_BRANCH_ROLES: readonly Role[] = ['ADMIN_HR', 'OWNER', 'PRODUCER'] as const;
 

@@ -134,7 +134,9 @@ export async function recordStockMovement(
       });
       if (!job) throw notFound('Job tidak dijumpai');
       if (job.branchId !== branch.id) {
-        throw validationFailed([{ path: 'jobId', message: 'Job ini bukan daripada cawangan ini.' }]);
+        throw validationFailed([
+          { path: 'jobId', message: 'Job ini bukan daripada cawangan ini.' },
+        ]);
       }
     }
     return tx.stockMovement.create({

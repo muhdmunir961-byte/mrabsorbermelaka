@@ -74,7 +74,16 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
       select: { id: true, email: true, name: true },
     });
     if (!account) return { signedIn: false };
-    return { signedIn: true, email: account.email, name: account.name };
+    const employee = await prisma.employee.findFirst({
+      where: { email: account.email },
+      select: { id: true, role: true },
+    });
+    return {
+      signedIn: true,
+      email: account.email,
+      name: account.name,
+      isEmployee: Boolean(employee),
+    };
   });
 
   app.get('/branch/:code', async (request) => {
@@ -87,7 +96,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
         where: { workDate: today, clockOutAt: null, clockInAt: { not: null } },
       }),
       prisma.branchReview.findMany({
-        where: { branchId: branch.id },
+        where: { branchId: branch.id, stars: { gte: 3 } },
         orderBy: { createdAt: 'desc' },
         take: 40,
         select: {
@@ -103,7 +112,12 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     const average =
       reviews.length > 0 ? reviews.reduce((sum, r) => sum + r.stars, 0) / reviews.length : 0;
     return {
-      branch: { code: branch.code, name: branch.name, latitude: branch.latitude, longitude: branch.longitude },
+      branch: {
+        code: branch.code,
+        name: branch.name,
+        latitude: branch.latitude,
+        longitude: branch.longitude,
+      },
       staffActiveNow: activeNow,
       average,
       reviewCount: reviews.length,
@@ -119,12 +133,20 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
       if (!customer) {
         return reply
           .code(401)
-          .send({ error: { code: 'UNAUTHENTICATED', message: 'Log masuk Google dahulu untuk beri rating.' } });
+          .send({
+            error: {
+              code: 'UNAUTHENTICATED',
+              message: 'Log masuk Google dahulu untuk beri rating.',
+            },
+          });
       }
       const { code } = parseInput(BranchCodeParams, request.params);
       const input = parseInput(ReviewInput, request.body);
       const branch = await prisma.branch.findUnique({ where: { code } });
-      if (!branch) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Cawangan tidak dijumpai' } });
+      if (!branch)
+        return reply
+          .code(404)
+          .send({ error: { code: 'NOT_FOUND', message: 'Cawangan tidak dijumpai' } });
       const account = await prisma.customerAccount.findUnique({
         where: { id: customer.customerId },
         select: { id: true, name: true },
@@ -163,12 +185,20 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
       if (!customer) {
         return reply
           .code(401)
-          .send({ error: { code: 'UNAUTHENTICATED', message: 'Log masuk Google dahulu untuk minta temujanji.' } });
+          .send({
+            error: {
+              code: 'UNAUTHENTICATED',
+              message: 'Log masuk Google dahulu untuk minta temujanji.',
+            },
+          });
       }
       const { code } = parseInput(BranchCodeParams, request.params);
       const input = parseInput(AppointmentRequestInput, request.body);
       const branch = await prisma.branch.findUnique({ where: { code } });
-      if (!branch) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Cawangan tidak dijumpai' } });
+      if (!branch)
+        return reply
+          .code(404)
+          .send({ error: { code: 'NOT_FOUND', message: 'Cawangan tidak dijumpai' } });
       const row = await prisma.appointment.create({
         data: {
           branchId: branch.id,
