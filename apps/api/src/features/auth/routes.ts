@@ -140,6 +140,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       );
       reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions);
       const base = env.APP_BASE_URL ?? '/';
+      const nextPath = saved.next && /^\/(?!\/)/.test(saved.next) ? saved.next : null;
+      if (nextPath && base.startsWith('http')) {
+        return reply.redirect(new URL(nextPath, base).toString());
+      }
       return reply.redirect(base);
     } catch (error) {
       if (error instanceof AppError) return loginRedirect(reply, 'denied');

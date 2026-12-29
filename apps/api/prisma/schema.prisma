@@ -17,6 +17,8 @@ model Branch {
   latitude        Float
   longitude       Float
   geofenceRadiusM Int
+  /// Secret token printed on the counter QR: authorises rating at this branch.
+  counterToken    String?  @unique
   createdAt       DateTime @default(now())
 
   employees      Employee[]
@@ -513,6 +515,8 @@ model BranchReview {
   stars         Int
   feedback      String?
   photoData     String?
+  mechanicId    String?
+  mechanicName  String?
   createdAt     DateTime @default(now())
 
   branch   Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)

@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/require-await */
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { currentUser } from '../../auth/guard.js';
+import { randomBytes } from 'node:crypto';
+import { ALL_BRANCH_ROLES, currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import { prisma } from '../../db.js';
 import { recordAudit } from '../audit/service.js';
@@ -29,7 +30,7 @@ const SHIFT_KEYS = (code: string) => [`shift.${code}.start`, `shift.${code}.end`
 
 export const branchRoutes: FastifyPluginAsync = async (app) => {
   app.get('/', async (request) => {
-    await currentUser(request);
+    const user = await currentUser(request);
     const [rows, settings] = await Promise.all([
       prisma.branch.findMany({
         select: {
@@ -45,6 +46,21 @@ export const branchRoutes: FastifyPluginAsync = async (app) => {
       prisma.appSetting.findMany({ where: { key: { startsWith: 'shift.' } } }),
     ]);
     const map = new Map(settings.map((row) => [row.key, row.value]));
+    const isAdmin = ALL_BRANCH_ROLES.includes(user.role);
+    const tokens = new Map<string, string>();
+    if (isAdmin) {
+      const withTokens = await prisma.branch.findMany({
+        select: { id: true, code: true, counterToken: true },
+      });
+      for (const row of withTokens) {
+        let token = row.counterToken;
+        if (!token) {
+          token = `MRC-${randomBytes(10).toString('hex').toUpperCase()}`;
+          await prisma.branch.update({ where: { id: row.id }, data: { counterToken: token } });
+        }
+        tokens.set(row.code, token);
+      }
+    }
     return {
       items: rows.map((row) => ({
         id: row.id,
@@ -55,8 +71,32 @@ export const branchRoutes: FastifyPluginAsync = async (app) => {
         geofenceRadiusM: row.geofenceRadiusM,
         shiftStart: map.get(SHIFT_KEYS(row.code)[0] ?? '') ?? '08:30',
         shiftEnd: map.get(SHIFT_KEYS(row.code)[1] ?? '') ?? '18:30',
+        ...(isAdmin ? { counterToken: tokens.get(row.code) ?? null } : {}),
       })),
     };
+  });
+
+  // Rotate the counter rating QR token for a branch (old printed QR stops working).
+  app.post('/:code/counter-token', async (request) => {
+    const user = await currentUser(request);
+    if (!ALL_BRANCH_ROLES.includes(user.role)) {
+      throw Object.assign(new Error('Hanya Owner/Admin boleh jana QR kaunter'), {
+        statusCode: 403,
+      });
+    }
+    const { code } = parseInput(BranchCodeParams, request.params);
+    const branch = await prisma.branch.findUnique({ where: { code } });
+    if (!branch) throw Object.assign(new Error('Cawangan tidak dijumpai'), { statusCode: 404 });
+    const token = `MRC-${randomBytes(10).toString('hex').toUpperCase()}`;
+    await prisma.branch.update({ where: { id: branch.id }, data: { counterToken: token } });
+    await recordAudit({
+      actor: user,
+      action: 'COUNTER_TOKEN_ROTATED',
+      entityType: 'Branch',
+      entityId: branch.id,
+      metadata: { code },
+    });
+    return { code, counterToken: token };
   });
 
   // Branch location, geofence and shift hours: owner/admin only.

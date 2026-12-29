@@ -19,6 +19,8 @@ import {
   listPurchaseOrders,
   receivePurchaseOrder,
   recordStockMovement,
+  scanContext,
+  scanStockOut,
   updateInventoryItem,
 } from './service.js';
 
@@ -59,6 +61,32 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
       request.body,
     );
     return reply.code(201).send(await checkoutItemByQr(user, input));
+  });
+
+  // Scan page: current job in the bay at the scanner's branch.
+  app.get('/scan/context', async (request) => {
+    const user = await currentUser(request);
+    const query = parseInput(
+      z.object({ branchCode: z.enum(['MELAKA_UTAMA', 'SUNGAI_UDANG']).optional() }).strict(),
+      request.query,
+    );
+    return scanContext(user, query.branchCode);
+  });
+
+  // Scan page: one scan = one unit out of branch stock onto the current job.
+  app.post('/scan', async (request, reply) => {
+    const user = await currentUser(request);
+    const input = parseInput(
+      z
+        .object({
+          qrToken: z.string().trim().min(3).max(200),
+          branchCode: z.enum(['MELAKA_UTAMA', 'SUNGAI_UDANG']).optional(),
+          jobId: z.uuid().optional(),
+        })
+        .strict(),
+      request.body,
+    );
+    return reply.code(201).send(await scanStockOut(user, input));
   });
 
   app.get('/jobs/:jobId/usage', async (request) => {

@@ -7,6 +7,7 @@ import { parseInput } from '../../validate.js';
 import { workDateFor } from '../../time.js';
 import { recordAudit } from '../audit/service.js';
 import { env } from '../../env.js';
+import { matchCounterFace } from '../face/service.js';
 
 const BranchCodeParams = z.object({ code: z.string().min(2).max(40) }).strict();
 
@@ -93,7 +94,12 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     const today = workDateFor();
     const [activeNow, reviews] = await Promise.all([
       prisma.attendanceRecord.count({
-        where: { workDate: today, clockOutAt: null, clockInAt: { not: null } },
+        where: {
+          workDate: today,
+          clockOutAt: null,
+          clockInAt: { not: null },
+          OR: [{ branchId: branch.id }, { branchId: null, employee: { branchId: branch.id } }],
+        },
       }),
       prisma.branchReview.findMany({
         where: { branchId: branch.id, stars: { gte: 3 } },
@@ -222,6 +228,178 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
         metadata: { branch: code, plate: row.plateNumber },
       });
       return reply.code(201).send({ id: row.id, status: row.status });
+    },
+  );
+};
+
+const CounterQuery = z.object({ token: z.string().trim().min(6).max(80) }).strict();
+const CounterReviewInput = z
+  .object({
+    token: z.string().trim().min(6).max(80),
+    stars: z.int().min(1).max(5),
+    feedback: z.string().trim().max(1000).optional(),
+    mechanicId: z.uuid().optional(),
+  })
+  .strict();
+const CounterFaceInput = z
+  .object({ token: z.string().trim().min(6).max(80), image: z.string().max(2_500_000) })
+  .strict();
+
+async function counterBranch(token: string) {
+  const branch = await prisma.branch.findUnique({ where: { counterToken: token } });
+  if (!branch) {
+    throw Object.assign(new Error('QR kaunter tidak dikenali atau sudah ditukar'), {
+      statusCode: 404,
+    });
+  }
+  return branch;
+}
+
+/**
+ * Counter rating QR: the printed token identifies the branch and authorises the
+ * customer to rate without signing in. Lists today's active mechanics at that
+ * branch so the customer taps who worked on the car, then rates straight away.
+ */
+export const counterRoutes: FastifyPluginAsync = async (app) => {
+  app.get(
+    '/branch',
+    { config: { rateLimit: { max: 90, timeWindow: '1 minute' } } },
+    async (request) => {
+      const { token } = parseInput(CounterQuery, request.query);
+      const branch = await counterBranch(token);
+      const today = workDateFor();
+      const records = await prisma.attendanceRecord.findMany({
+        where: { workDate: today, clockInAt: { not: null } },
+        include: {
+          employee: {
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+              avatarUrl: true,
+              branchId: true,
+              faceEnrollment: { select: { employeeId: true } },
+            },
+          },
+        },
+      });
+      const seen = new Set<string>();
+      const mechanics = records
+        .filter((r) => r.employee.branchId === branch.id || r.branchId === branch.id)
+        .filter((r) => !['ON_MC', 'LEAVE', 'ABSENT'].includes(r.state))
+        .filter((r) => {
+          if (seen.has(r.employee.id)) return false;
+          seen.add(r.employee.id);
+          return true;
+        })
+        .map((r) => ({
+          id: r.employee.id,
+          name: r.employee.fullName,
+          role: r.employee.role,
+          avatarUrl: r.employee.avatarUrl,
+          hasFace: Boolean(r.employee.faceEnrollment),
+          clockInAt: r.clockInAt ? r.clockInAt.toISOString() : null,
+          stillWorking: !r.clockOutAt,
+        }))
+        .sort((a, b) => Number(b.stillWorking) - Number(a.stillWorking));
+      return {
+        branch: { code: branch.code, name: branch.name },
+        mechanics,
+        reviewCount: await prisma.branchReview.count({ where: { branchId: branch.id } }),
+      };
+    },
+  );
+
+  // Face check at counter: returns which active mechanic matches the capture.
+  app.post(
+    '/face',
+    { bodyLimit: 4_500_000, config: { rateLimit: { max: 30, timeWindow: '5 minutes' } } },
+    async (request) => {
+      const { token, image } = parseInput(CounterFaceInput, request.body);
+      const branch = await counterBranch(token);
+      const parsed = z
+        .string()
+        .max(2_500_000)
+        .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)
+        .safeParse(image);
+      if (!parsed.success) {
+        return { matched: false, employeeId: null, message: 'Format imej tidak sah' };
+      }
+      const today = workDateFor();
+      const records = await prisma.attendanceRecord.findMany({
+        where: {
+          workDate: today,
+          clockInAt: { not: null },
+          state: { notIn: ['ON_MC', 'LEAVE', 'ABSENT'] },
+        },
+        include: {
+          employee: {
+            select: {
+              id: true,
+              branchId: true,
+              faceEnrollment: { select: { employeeId: true } },
+            },
+          },
+        },
+      });
+      const eligible = records.filter(
+        (r) =>
+          (r.employee.branchId === branch.id || r.branchId === branch.id) &&
+          r.employee.faceEnrollment,
+      );
+      return matchCounterFace(
+        eligible.map((r) => ({ employeeId: r.employee.id })),
+        parsed.data,
+      );
+    },
+  );
+
+  app.post(
+    '/review',
+    { config: { rateLimit: { max: 30, timeWindow: '5 minutes' } } },
+    async (request, reply) => {
+      const input = parseInput(CounterReviewInput, request.body);
+      const branch = await counterBranch(input.token);
+      let mechanicName: string | null = null;
+      let mechanicId: string | null = null;
+      if (input.mechanicId) {
+        const employee = await prisma.employee.findUnique({
+          where: { id: input.mechanicId },
+          select: { id: true, fullName: true, branchId: true },
+        });
+        if (!employee || employee.branchId !== branch.id) {
+          return reply
+            .code(400)
+            .send({ error: { code: 'VALIDATION_FAILED', message: 'Mekanik bukan daripada cawangan ini' } });
+        }
+        mechanicId = employee.id;
+        mechanicName = employee.fullName;
+      }
+      const review = await prisma.branchReview.create({
+        data: {
+          branchId: branch.id,
+          customerId: null,
+          customerEmail: null,
+          customerName: null,
+          stars: input.stars,
+          feedback: input.feedback ?? null,
+          mechanicId,
+          mechanicName,
+        },
+      });
+      await recordAudit({
+        actor: null,
+        action: 'COUNTER_REVIEW',
+        entityType: 'BranchReview',
+        entityId: review.id,
+        metadata: { branch: branch.code, stars: input.stars, mechanicId, mechanicName },
+      });
+      return reply.code(201).send({
+        id: review.id,
+        stars: review.stars,
+        mechanicName,
+        createdAt: review.createdAt.toISOString(),
+      });
     },
   );
 };

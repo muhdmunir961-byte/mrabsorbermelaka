@@ -279,6 +279,8 @@ export async function listBranchReviews() {
     customerName: row.customerName,
     customerEmail: row.customerEmail,
     photoData: row.photoData,
+    mechanicId: row.mechanicId,
+    mechanicName: row.mechanicName,
     createdAt: row.createdAt.toISOString(),
   }));
 }

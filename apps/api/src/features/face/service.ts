@@ -252,4 +252,49 @@ export async function getReference(employeeId: string): Promise<string | null> {
   return row ? decryptField(row.referenceEnc) : null;
 }
 
+
+/**
+ * Counter face check (no login): compares one capture against the descriptors of
+ * today's active mechanics at a branch and returns the closest match inside the
+ * configured threshold. Never exposes distances or descriptors to the client.
+ */
+export async function matchCounterFace(
+  candidates: { employeeId: string }[],
+  image: string,
+): Promise<{ matched: boolean; employeeId: string | null; message: string }> {
+  if (candidates.length === 0) {
+    return { matched: false, employeeId: null, message: 'Tiada mekanik aktif berdaftar wajah' };
+  }
+  const described = await describeFace(image);
+  if (!described.faceFound || !described.descriptor) {
+    return { matched: false, employeeId: null, message: 'Tiada wajah dikesan dalam gambar.' };
+  }
+  let best: { employeeId: string; distance: number } | null = null;
+  for (const candidate of candidates) {
+    const row = await repo.find(candidate.employeeId);
+    if (!row) continue;
+    let descriptor: number[] | null = null;
+    try {
+      const parsed = JSON.parse(decryptField(row.descriptorEnc)) as { descriptor?: number[] };
+      if (Array.isArray(parsed.descriptor) && parsed.descriptor.length === 128) {
+        descriptor = parsed.descriptor;
+      }
+    } catch {
+      descriptor = null;
+    }
+    if (!descriptor) continue;
+    let sum = 0;
+    for (let i = 0; i < 128; i += 1) {
+      const diff = (described.descriptor[i] ?? 0) - (descriptor[i] ?? 0);
+      sum += diff * diff;
+    }
+    const distance = Math.sqrt(sum);
+    if (!best || distance < best.distance) best = { employeeId: candidate.employeeId, distance };
+  }
+  if (!best || best.distance > env.FACE_MATCH_THRESHOLD) {
+    return { matched: false, employeeId: null, message: 'Wajah tidak sepadan dengan mekanik aktif.' };
+  }
+  return { matched: true, employeeId: best.employeeId, message: 'Wajah sepadan.' };
+}
+
 export { notFound };

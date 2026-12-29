@@ -5,6 +5,7 @@ import type {
   StockMovementInput,
 } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
+import { branchScope } from '../../auth/guard.js';
 import { prisma } from '../../db.js';
 import { randomBytes } from 'node:crypto';
 import { conflict, forbidden, notFound, validationFailed } from '../../errors.js';
@@ -122,7 +123,16 @@ export async function recordStockMovement(
     branchByCode(input.branchCode),
   ]);
   if (!item) throw notFound('Item inventori tidak dijumpai');
+  return applyStockMovement(user, item, branch, input);
+}
 
+async function applyStockMovement(
+  user: SessionUser,
+  item: { id: string; unit: string },
+  branch: { id: string; code: string },
+  input: StockMovementInput,
+) {
+  const itemId = item.id;
   const created = await prisma.$transaction(async (tx) => {
     const level = await tx.stockLevel.findUnique({
       where: { itemId_branchId: { itemId, branchId: branch.id } },
@@ -229,6 +239,150 @@ export async function checkoutItemByQr(
     branchName: job.branch.name,
     jobId: job.id,
     movementId: movement.id,
+  };
+}
+
+async function employeeBranchCode(user: SessionUser): Promise<string> {
+  const row = await prisma.employee.findUnique({
+    where: { id: user.employeeId },
+    select: { branch: { select: { code: true } } },
+  });
+  if (!row) throw notFound('Pekerja tidak dijumpai');
+  return row.branch.code;
+}
+
+function normaliseScanToken(raw: string): string {
+  const value = raw.trim();
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      return (url.searchParams.get('t') || url.searchParams.get('token') || value).trim();
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
+/**
+ * Stock scan page: scanning an item QR takes one unit from the scanning
+ * employee's branch stock and books it straight onto the job currently in
+ * progress at that branch (no job picking needed when one job is in the bay).
+ */
+export async function scanStockOut(
+  user: SessionUser,
+  input: { qrToken: string; branchCode?: 'MELAKA_UTAMA' | 'SUNGAI_UDANG'; jobId?: string },
+) {
+  const scope = await branchScope(user);
+  const branch = await branchByCode(input.branchCode ?? user.branchCode ?? (await employeeBranchCode(user)));
+  if (!scope.all && !scope.branchIds.includes(branch.id)) {
+    throw forbidden('Cawangan ini bukan cawangan anda');
+  }
+
+  const token = normaliseScanToken(input.qrToken);
+  if (!token) throw validationFailed([{ path: 'qrToken', message: 'Token QR kosong' }]);
+  const item = await prisma.inventoryItem.findFirst({
+    where: { OR: [{ qrToken: token }, { sku: token }] },
+  });
+  if (!item) throw notFound('QR stok tidak dikenali');
+
+  const jobInclude = {
+    vehicle: { select: { plateNumber: true, model: true } },
+    serviceType: { select: { name: true } },
+  } as const;
+
+  let job = null;
+  if (input.jobId) {
+    job = await prisma.job.findUnique({ where: { id: input.jobId }, include: jobInclude });
+    if (!job) throw notFound('Job tidak dijumpai');
+    if (job.branchId !== branch.id) {
+      throw validationFailed([{ path: 'jobId', message: 'Job daripada cawangan lain' }]);
+    }
+    if (job.status === 'COMPLETED' || job.status === 'CANCELLED') {
+      throw conflict('Job ini sudah siap atau dibatalkan');
+    }
+  } else {
+    job = await prisma.job.findFirst({
+      where: { branchId: branch.id, status: 'IN_PROGRESS' },
+      orderBy: [{ startedAt: 'desc' }, { createdAt: 'desc' }],
+      include: jobInclude,
+    });
+    if (!job) {
+      throw conflict(`Tiada job sedang diproses di ${branch.name}. Mula job dahulu di Operasi.`);
+    }
+  }
+
+  const movement = await applyStockMovement(user, item, branch, {
+    branchCode: branch.code as 'MELAKA_UTAMA' | 'SUNGAI_UDANG',
+    delta: -1,
+    reason: 'USE',
+    note: `Scan QR → job ${job.vehicle.plateNumber}`,
+    jobId: job.id,
+  });
+  const level = await prisma.stockLevel.findFirst({
+    where: { itemId: item.id, branchId: branch.id },
+  });
+  return {
+    itemId: item.id,
+    itemName: item.name,
+    sku: item.sku,
+    batchNo: item.batchNo,
+    unit: item.unit,
+    quantity: 1,
+    remaining: level?.quantity ?? 0,
+    branchCode: branch.code,
+    branchName: branch.name,
+    jobId: job.id,
+    job: {
+      id: job.id,
+      plateNumber: job.vehicle.plateNumber,
+      vehicleModel: job.vehicle.model,
+      serviceName: job.serviceType.name,
+      status: job.status,
+      bay: job.bay,
+    },
+    movementId: movement.id,
+  };
+}
+
+/** Current job(s) in the bay for the scan page header. */
+export async function scanContext(user: SessionUser, branchCode?: string) {
+  const scope = await branchScope(user);
+  const branch = await branchByCode(branchCode ?? user.branchCode ?? (await employeeBranchCode(user)));
+  if (!scope.all && !scope.branchIds.includes(branch.id)) {
+    throw forbidden('Cawangan ini bukan cawangan anda');
+  }
+  const jobs = await prisma.job.findMany({
+    where: { branchId: branch.id, status: { in: ['IN_PROGRESS', 'BLOCKED'] } },
+    orderBy: [{ startedAt: 'desc' }, { createdAt: 'desc' }],
+    select: {
+      id: true,
+      bay: true,
+      status: true,
+      vehicle: { select: { plateNumber: true, model: true } },
+      serviceType: { select: { name: true } },
+    },
+  });
+  return {
+    branch: { code: branch.code, name: branch.name },
+    job: jobs[0]
+      ? {
+          id: jobs[0].id,
+          plateNumber: jobs[0].vehicle.plateNumber,
+          vehicleModel: jobs[0].vehicle.model,
+          serviceName: jobs[0].serviceType.name,
+          status: jobs[0].status,
+          bay: jobs[0].bay,
+        }
+      : null,
+    jobs: jobs.map((j) => ({
+      id: j.id,
+      plateNumber: j.vehicle.plateNumber,
+      vehicleModel: j.vehicle.model,
+      serviceName: j.serviceType.name,
+      status: j.status,
+      bay: j.bay,
+    })),
   };
 }
 
