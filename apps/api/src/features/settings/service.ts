@@ -18,6 +18,7 @@ const PUBLIC_KEYS = new Set([
 
 /** API keys, tokens and AI credentials: PRODUCER only, encrypted at rest. */
 export function isSecretKey(key: string): boolean {
+  if (/^ai\.configured$/i.test(key)) return false;
   return (
     /^ai\.apiKey$/i.test(key) ||
     /^ai\./i.test(key) ||
@@ -46,9 +47,14 @@ export async function listSettings(user: SessionUser) {
     const secret = isSecretKey(row.key);
     if (secret) {
       if (user.role !== 'PRODUCER') continue;
-      out[row.key] = mask(decryptField(row.value));
+      try {
+        out[row.key] = mask(decryptField(row.value));
+      } catch {
+        out[row.key] = '••••';
+      }
       continue;
     }
+    if (row.key === 'ai.configured' && user.role !== 'PRODUCER') continue;
     if (
       OWNER_ROLES.includes(user.role) ||
       MANAGER_ROLES.includes(user.role) ||
