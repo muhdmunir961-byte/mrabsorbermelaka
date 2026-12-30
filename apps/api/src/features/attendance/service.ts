@@ -8,6 +8,7 @@ import { checkOval } from '../face/service.js';
 import { faceRepository } from '../face/repository.js';
 import { decryptField, encryptField } from '../../crypto/field.js';
 import { prisma } from '../../db.js';
+import { env } from '../../env.js';
 import { attendanceRepository as repo, workDateFor, type BranchRow, type EmployeeWithBranch } from './repository.js';
 import { recordAudit } from '../audit/service.js';
 import { verifyBiometricForClockIn } from '../passkeys/service.js';
@@ -176,8 +177,29 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
       throw validationFailed([{ path: 'faceImage', message: oval.message }], 'Face not in oval');
     }
     const stored = decryptField(enrollment.descriptorEnc);
-    const result = await matchEnrollment(stored, image, undefined);
-    let matched = result.faceFound && result.match;
+    // Reuse the descriptor already extracted above: comparing two 128-d vectors
+    // in JS avoids running the detector a second time (seconds on CPU).
+    let distance: number | null = null;
+    try {
+      const parsed = JSON.parse(stored) as { descriptor?: number[] };
+      if (Array.isArray(parsed.descriptor) && parsed.descriptor.length === 128 && described.descriptor) {
+        let sum = 0;
+        for (let i = 0; i < 128; i += 1) {
+          const diff = (parsed.descriptor[i] ?? 0) - (described.descriptor[i] ?? 0);
+          sum += diff * diff;
+        }
+        distance = Math.sqrt(sum);
+      }
+    } catch {
+      distance = null;
+    }
+    let matched: boolean;
+    if (distance !== null) {
+      matched = distance <= env.FACE_MATCH_THRESHOLD;
+    } else {
+      const result = await matchEnrollment(stored, image, undefined);
+      matched = result.faceFound && result.match;
+    }
     if (!matched) {
       // AI identifier: when the local descriptor is nearby but outside the
       // threshold, the vision model compares the enrolled reference photo with
