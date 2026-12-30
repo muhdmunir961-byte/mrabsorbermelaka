@@ -102,13 +102,13 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
   const targetBranch =
     (input.branchCode ? await repo.findBranchByCode(input.branchCode) : null) ??
     (await repo.findBranchByCode(employee.branchCode));
-  if (!targetBranch) throw notFound('Cawangan tidak dijumpai');
+  if (!targetBranch) throw notFound('Branch not found');
   const isOtherBranch = targetBranch.id !== employee.branchId;
   if (isOtherBranch && !input.coverMode) {
     throw validationFailed([
       {
         path: 'coverMode',
-        message: 'Pilih mod COVER atau SWAP untuk daftar masuk di cawangan lain.',
+        message: 'Choose COVER or SWAP mode to clock in at another branch.',
       },
     ]);
   }
@@ -119,7 +119,7 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
       [
         {
           path: 'location',
-          message: `Anda ${distance} m dari ${targetBranch.name}. Daftar masuk perlu dalam ${targetBranch.geofenceRadiusM} m.`,
+          message: `You are ${distance} m from ${targetBranch.name}. Clock-in must be within ${targetBranch.geofenceRadiusM} m.`,
         },
       ],
       'Outside the workshop geofence',
@@ -141,7 +141,7 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
     const enrollment = await faceRepository.find(employee.id);
     if (!enrollment) {
       throw validationFailed(
-        [{ path: 'method', message: 'Wajah anda belum didaftarkan. Daftar wajah dahulu.' }],
+        [{ path: 'method', message: 'Your face is not enrolled yet. Enrol your face first.' }],
         'Face enrolment required',
       );
     }
@@ -154,7 +154,7 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
     const stored = decryptField(enrollment.descriptorEnc);
     const result = await matchEnrollment(stored, input.faceImage ?? '', undefined);
     if (!result.faceFound || !result.match) {
-      throw unauthenticated('Wajah tidak sepadan. Cuba lagi atau guna PIN.');
+      throw unauthenticated('Face did not match. Try again or use your PIN.');
     }
   } else if (input.method !== 'BIOMETRIC') {
     throw forbidden('Manual attendance must be recorded by a foreman');
