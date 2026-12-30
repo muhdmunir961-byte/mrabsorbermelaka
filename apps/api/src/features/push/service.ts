@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import type { SessionUser } from '../../auth/session.js';
 import { prisma } from '../../db.js';
 import { forbidden, notFound } from '../../errors.js';
