@@ -166,7 +166,7 @@ export async function liveContext(user: SessionUser): Promise<string> {
       prisma.leaveRequest.count({ where: { status: 'PENDING' } }),
       prisma.appointment.count({ where: { ...branchWhere, status: { in: ['BOOKED', 'ARRIVED'] } } }),
       prisma.job.count({ where: { ...branchWhere, status: 'BLOCKED' } }),
-      prisma.job.count({ where: { ...branchWhere, status: 'COMPLETED', completedAt: { gte: new Date(today + 'T00:00:00') } } }),
+      prisma.job.count({ where: { ...branchWhere, status: 'COMPLETED', completedAt: { gte: today } } }),
       prisma.employee.count({ where: { status: 'ACTIVE', ...(scope.all ? {} : { branchId: { in: scope.branchIds } }) } }),
       prisma.employee.findUnique({
         where: { id: user.employeeId },
@@ -179,7 +179,7 @@ export async function liveContext(user: SessionUser): Promise<string> {
       ? low.map((row) => `${row.item.name} (${row.quantity} left, min ${row.item.minLevel})`).join(', ')
       : 'none';
   return [
-    `Date: ${today}.`,
+    `Date: ${today.toISOString().slice(0, 10)}.`,
     `Signed-in user: ${me?.fullName ?? user.fullName} (${me?.role ?? user.role})${me?.branch?.name ? ` at ${me.branch.name}` : ''}.`,
     `Attendance today: ${present} clocked in, ${late} late, out of ${staff} active staff.`,
     `Jobs: ${activeJobs} active (${blocked} blocked), ${doneToday} completed today.`,
