@@ -385,12 +385,13 @@ async function matchInventoryByCode(token: string): Promise<ScanMatch> {
   if (exact) {
     return { item: exact, matchedBy: exact.qrToken === token ? 'qr' : 'sku' };
   }
+  const variants = Array.from(new Set([token, token.toUpperCase(), token.toLowerCase()]));
   for (const [field, kind] of [
     ['batchNo', 'batch'],
     ['seriesNo', 'series'],
   ] as const) {
     const rows = await prisma.inventoryItem.findMany({
-      where: { [field]: { equals: token, mode: 'insensitive' } },
+      where: { [field]: { in: variants } },
       take: 3,
     });
     if (rows.length === 1 && rows[0]) return { item: rows[0], matchedBy: kind };
