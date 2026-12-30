@@ -150,7 +150,7 @@ export async function checkFace(_user: SessionUser, input: CheckInput): Promise<
   // Box-only detection: the live guide only needs position + size, and skipping
   // the landmarks/descriptor makes auto-detect respond in under a second.
   const described = await detectFaceBox(input.image);
-  if (!described.faceFound || !described.descriptor) {
+  if (!described.faceFound) {
     return {
       faceFound: false,
       centered: false,
