@@ -21,6 +21,7 @@ export interface SessionUser {
   /** Filled on each request from the employee row, not part of the signed token. */
   branchId?: string;
   branchCode?: string;
+  avatarUrl?: string | null;
 }
 
 const b64url = (input: Buffer | string): string => Buffer.from(input).toString('base64url');

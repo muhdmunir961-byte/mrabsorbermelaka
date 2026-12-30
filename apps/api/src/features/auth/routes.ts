@@ -241,7 +241,18 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/me', async (request) => {
     const user = await currentUser(request);
-    return { employeeId: user.employeeId, role: user.role, fullName: user.fullName };
+    const row = await prisma.employee.findUnique({
+      where: { id: user.employeeId },
+      select: { avatarUrl: true, email: true, branch: { select: { code: true } } },
+    });
+    return {
+      employeeId: user.employeeId,
+      role: user.role,
+      fullName: user.fullName,
+      email: row?.email ?? null,
+      branchCode: row?.branch?.code ?? user.branchCode ?? null,
+      avatarUrl: row?.avatarUrl ?? null,
+    };
   });
 
   /** Whether a clock-in PIN exists, so the UI can ask for one when it does not. */
