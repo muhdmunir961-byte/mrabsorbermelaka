@@ -151,32 +151,41 @@ export async function liveContext(user: SessionUser): Promise<string> {
   const scope = await branchScope(user);
   const branchWhere = scope.all ? {} : { branchId: { in: scope.branchIds } };
   const today = workDateFor();
-  const [activeJobs, late, present, lowStock, pendingLeave, appts, blocked] = await Promise.all([
-    prisma.job.count({
-      where: { ...branchWhere, status: { in: ['ASSIGNED', 'IN_PROGRESS', 'BLOCKED'] } },
-    }),
-    prisma.attendanceRecord.count({ where: { workDate: today, state: 'LATE' } }),
-    prisma.attendanceRecord.count({ where: { workDate: today, clockInAt: { not: null } } }),
-    prisma.stockLevel.findMany({
-      where: { item: { minLevel: { gt: 0 } } },
-      include: { item: { select: { name: true, minLevel: true } } },
-      take: 20,
-    }),
-    prisma.leaveRequest.count({ where: { status: 'PENDING' } }),
-    prisma.appointment.count({ where: { ...branchWhere, status: { in: ['BOOKED', 'ARRIVED'] } } }),
-    prisma.job.count({ where: { ...branchWhere, status: 'BLOCKED' } }),
-  ]);
+  const [activeJobs, late, present, lowStock, pendingLeave, appts, blocked, doneToday, staff, me] =
+    await Promise.all([
+      prisma.job.count({
+        where: { ...branchWhere, status: { in: ['ASSIGNED', 'IN_PROGRESS', 'BLOCKED'] } },
+      }),
+      prisma.attendanceRecord.count({ where: { workDate: today, state: 'LATE' } }),
+      prisma.attendanceRecord.count({ where: { workDate: today, clockInAt: { not: null } } }),
+      prisma.stockLevel.findMany({
+        where: { item: { minLevel: { gt: 0 } } },
+        include: { item: { select: { name: true, minLevel: true } } },
+        take: 20,
+      }),
+      prisma.leaveRequest.count({ where: { status: 'PENDING' } }),
+      prisma.appointment.count({ where: { ...branchWhere, status: { in: ['BOOKED', 'ARRIVED'] } } }),
+      prisma.job.count({ where: { ...branchWhere, status: 'BLOCKED' } }),
+      prisma.job.count({ where: { ...branchWhere, status: 'COMPLETED', completedAt: { gte: new Date(today + 'T00:00:00') } } }),
+      prisma.employee.count({ where: { status: 'ACTIVE', ...(scope.all ? {} : { branchId: { in: scope.branchIds } }) } }),
+      prisma.employee.findUnique({
+        where: { id: user.employeeId },
+        select: { fullName: true, role: true, branch: { select: { name: true } } },
+      }),
+    ]);
   const low = lowStock.filter((row) => row.quantity <= row.item.minLevel);
   const lowText =
     low.length > 0
-      ? low.map((row) => `${row.item.name} (${row.quantity} <= ${row.item.minLevel})`).join(', ')
-      : 'tiada';
+      ? low.map((row) => `${row.item.name} (${row.quantity} left, min ${row.item.minLevel})`).join(', ')
+      : 'none';
   return [
-    `Kehadiran hari ini: ${present} pekerja sudah daftar masuk, ${late} lewat.`,
-    `Job aktif: ${activeJobs} (${blocked} tersekat).`,
-    `Temujanji aktif: ${appts}.`,
-    `Permohonan menunggu kelulusan: ${pendingLeave}.`,
-    `Stok rendah: ${lowText}.`,
+    `Date: ${today}.`,
+    `Signed-in user: ${me?.fullName ?? user.fullName} (${me?.role ?? user.role})${me?.branch?.name ? ` at ${me.branch.name}` : ''}.`,
+    `Attendance today: ${present} clocked in, ${late} late, out of ${staff} active staff.`,
+    `Jobs: ${activeJobs} active (${blocked} blocked), ${doneToday} completed today.`,
+    `Active appointments: ${appts}.`,
+    `Leave/claims waiting approval: ${pendingLeave}.`,
+    `Low stock: ${lowText}.`,
   ].join(' ');
 }
 
@@ -200,8 +209,12 @@ export async function aiChat(
     {
       role: 'system',
       content:
-        'Anda ialah ABSO, pembantu dalaman sistem HR dan operasi bengkel MR Absorber Melaka. Jawab ringkas dan tepat dalam Bahasa Melayu. Jangan luluskan cuti, gaji, bayaran atau padam data — manusia pegang butang. Data langsung sistem: ' +
-        context,
+        'You are ABSO, the built-in assistant of the MR Absorber Melaka HR and workshop operations system. ' +
+        'Answer briefly and accurately in English. Support every role (owner, producer, admin/HR, foreman, staff): ' +
+        'explain how to use any page, summarise the live data below, suggest next steps and draft messages or entries. ' +
+        'Never approve leave, payroll, payments or delete data — a human presses the button. ' +
+        'If the user asks in Malay, reply in English unless they explicitly ask for Malay. ' +
+        'Live system data: ' + context,
     },
     ...(input.history ?? []).slice(-10),
     { role: 'user', content: input.message },
