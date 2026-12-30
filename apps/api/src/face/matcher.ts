@@ -106,6 +106,31 @@ window.faceDescribe = async (src) => {
   };
 };
 
+// Fast box-only detection for the live camera position check. Skips the
+// landmarks + 128-d descriptor (which cost seconds on CPU).
+window.faceBox = async (src) => {
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.3 });
+  const img = await new Promise((resolve) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => resolve(null);
+    el.src = src;
+  });
+  if (!img) return { found: false };
+  const res = await faceapi.detectSingleFace(img, options);
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!res) return { found: false, imageWidth: iw, imageHeight: ih };
+  const b = res.box;
+  return {
+    found: true,
+    box: { x: b.x, y: b.y, width: b.width, height: b.height },
+    score: res.score ?? null,
+    imageWidth: iw,
+    imageHeight: ih,
+  };
+};
+
 // Compare a stored descriptor against a live capture without touching the
 // stored reference photo.
 window.faceCompareDescriptor = async (descriptor, capture) => {
@@ -267,6 +292,53 @@ export async function describeFace(dataUrl: string): Promise<FaceDescribeResult>
   return {
     faceFound: true,
     descriptor: outcome.descriptor,
+    box: outcome.box,
+    imageWidth: iw,
+    imageHeight: ih,
+    centerOffsetX: Math.abs(cx - 0.5),
+    centerOffsetY: Math.abs(cy - 0.5),
+    sizeRatio: outcome.box.height / ih,
+  };
+}
+
+/** Box-only face detection for the live camera guide (no descriptor). */
+export async function detectFaceBox(dataUrl: string): Promise<FaceDescribeResult> {
+  const outcome = await evaluateInMatcher((page) =>
+    page.evaluate(
+      (src) =>
+        (
+          window as unknown as {
+            faceBox: (s: string) => Promise<{
+              found: boolean;
+              box?: { x: number; y: number; width: number; height: number };
+              score?: number | null;
+              imageWidth?: number;
+              imageHeight?: number;
+            }>;
+          }
+        ).faceBox(src),
+      dataUrl,
+    ),
+  );
+  if (!outcome.found || !outcome.box) {
+    return {
+      faceFound: false,
+      descriptor: null,
+      box: null,
+      imageWidth: outcome.imageWidth ?? 0,
+      imageHeight: outcome.imageHeight ?? 0,
+      centerOffsetX: null,
+      centerOffsetY: null,
+      sizeRatio: null,
+    };
+  }
+  const iw = outcome.imageWidth || 1;
+  const ih = outcome.imageHeight || 1;
+  const cx = (outcome.box.x + outcome.box.width / 2) / iw;
+  const cy = (outcome.box.y + outcome.box.height / 2) / ih;
+  return {
+    faceFound: true,
+    descriptor: null,
     box: outcome.box,
     imageWidth: iw,
     imageHeight: ih,

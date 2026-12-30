@@ -383,3 +383,76 @@ export async function extractStockFields(
   };
   return { fields, model: model ?? DEFAULT_MODEL };
 }
+
+const FACE_VERIFY_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export interface AiFaceVerdict {
+  /** True when the picture shows one clear, well-lit human face looking at the camera. */
+  isFace: boolean;
+  /** 0-100 confidence reported by the model. */
+  confidence: number;
+  reason: string;
+}
+
+/**
+ * Second opinion on a face capture. The face-api descriptor decides identity;
+ * this only confirms the picture really is a clear face (blocks a photo of a
+ * wall, a screen, or a second person). Skipped silently when no AI key is set.
+ */
+export async function verifyFaceWithAi(image: string): Promise<AiFaceVerdict | null> {
+  if (!FACE_VERIFY_IMAGE.test(image)) return null;
+  const [apiKey, baseUrl, model] = await Promise.all([
+    readSetting('ai.apiKey'),
+    readSetting('ai.baseUrl'),
+    readSetting('ai.model'),
+  ]);
+  if (!apiKey) return null;
+  const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model ?? DEFAULT_MODEL,
+        temperature: 0,
+        max_tokens: 200,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a strict face-capture checker for an HR attendance system. ' +
+              'Return ONLY one JSON object, no markdown: {"isFace":true|false,"confidence":0-100,"reason":"short English reason"}. ' +
+              'isFace is true only when the image shows exactly one real human face, eyes visible, reasonably centred, well lit, looking at the camera. ' +
+              'Reject: no face, more than one face, covered or cropped face, a photo of a photo/screen, blur or dark image.',
+          },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Check this attendance selfie.' },
+              { type: 'image_url', image_url: { url: image } },
+            ],
+          },
+        ],
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      choices?: { message?: { content?: string } }[];
+    } | null;
+    const content = data?.choices?.[0]?.message?.content ?? '';
+    const parsed = parseJsonObject(content);
+    if (!parsed) return null;
+    const conf = Number(parsed.confidence);
+    return {
+      isFace: parsed.isFace === true,
+      confidence: Number.isFinite(conf) ? Math.max(0, Math.min(100, Math.round(conf))) : 0,
+      reason: cleanText(parsed.reason, 160) ?? '',
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

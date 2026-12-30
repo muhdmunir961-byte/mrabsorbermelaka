@@ -3,7 +3,12 @@ import type { SessionUser } from '../../auth/session.js';
 import { decryptField, encryptField } from '../../crypto/field.js';
 import { env } from '../../env.js';
 import { conflict, notFound, validationFailed } from '../../errors.js';
-import { describeFace, matchEnrollment, type FaceDescribeResult } from '../../face/matcher.js';
+import {
+  describeFace,
+  detectFaceBox,
+  matchEnrollment,
+  type FaceDescribeResult,
+} from '../../face/matcher.js';
 import { faceRepository as repo } from './repository.js';
 import { recordAudit } from '../audit/service.js';
 
@@ -142,7 +147,9 @@ export interface FaceCheckResult {
 
 /** Checks a capture before showing the preview / saving: face present and centred. */
 export async function checkFace(_user: SessionUser, input: CheckInput): Promise<FaceCheckResult> {
-  const described = await describeFace(input.image);
+  // Box-only detection: the live guide only needs position + size, and skipping
+  // the landmarks/descriptor makes auto-detect respond in under a second.
+  const described = await detectFaceBox(input.image);
   if (!described.faceFound || !described.descriptor) {
     return {
       faceFound: false,

@@ -27,7 +27,7 @@ export const faceRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(
     '/check',
-    { bodyLimit: 4_500_000, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    { bodyLimit: 4_500_000, config: { rateLimit: { max: 240, timeWindow: '1 minute' } } },
     async (request) => {
       const user = await currentUser(request);
       const input = parseInput(CheckInput, request.body);

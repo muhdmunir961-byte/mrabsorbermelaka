@@ -3,6 +3,7 @@ import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound, unauthenticated, validationFailed } from '../../errors.js';
 import { verifyPin } from '../../auth/pin.js';
 import { describeFace, matchEnrollment } from '../../face/matcher.js';
+import { verifyFaceWithAi } from '../ai/service.js';
 import { checkOval } from '../face/service.js';
 import { faceRepository } from '../face/repository.js';
 import { decryptField, encryptField } from '../../crypto/field.js';
@@ -97,6 +98,17 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
   if (input.method === 'MANUAL') {
     throw forbidden('Manual attendance must be recorded by a foreman');
   }
+  if (input.method !== 'FACE') {
+    throw validationFailed(
+      [
+        {
+          path: 'method',
+          message: 'Clock-in requires a face scan. Enrol your face first, then scan it to mark attendance.',
+        },
+      ],
+      'Face scan required',
+    );
+  }
 
   // Which branch is being clocked in at: the chosen one, else the home branch.
   const targetBranch =
@@ -134,9 +146,16 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
 }
 
 async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, input: ClockInInput) {
-  if (!input.passkeyResponse) throw unauthenticated('A fresh passkey assertion is required');
-  const { credentialId } = await verifyBiometricForClockIn(user, input.passkeyResponse);
-  if (!credentialId) throw unauthenticated('Invalid passkey');
+  let credentialId: string | null = null;
+  if (input.passkeyResponse) {
+    const verified = await verifyBiometricForClockIn(user, input.passkeyResponse);
+    if (!verified.credentialId) throw unauthenticated('Invalid passkey');
+    credentialId = verified.credentialId;
+  } else if (input.method !== 'FACE') {
+    // Passkey (Face ID / fingerprint) is the device login; a non-face action still needs it.
+    throw unauthenticated('A fresh passkey assertion is required');
+  }
+
   if (input.method === 'PIN') {
     if (!verifyPin(input.pin ?? '', employee.pinHash)) {
       throw unauthenticated('That PIN is not valid');
@@ -150,32 +169,51 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
       );
     }
     // The face must sit inside the oval guide before the descriptor is compared.
-    const described = await describeFace(input.faceImage ?? '');
+    const image = input.faceImage ?? '';
+    const described = await describeFace(image);
     const oval = checkOval(described);
     if (!oval.ok) {
       throw validationFailed([{ path: 'faceImage', message: oval.message }], 'Face not in oval');
     }
     const stored = decryptField(enrollment.descriptorEnc);
-    const result = await matchEnrollment(stored, input.faceImage ?? '', undefined);
+    const result = await matchEnrollment(stored, image, undefined);
     if (!result.faceFound || !result.match) {
-      throw unauthenticated('Face did not match. Try again or use your PIN.');
+      throw unauthenticated('Face did not match. Try again or enrol your face again.');
+    }
+    // AI identifier: a vision model also confirms this is one real, clear face.
+    // When the model is busy or has no key the descriptor match above stands alone.
+    const ai = await verifyFaceWithAi(image).catch(() => null);
+    if (ai && ai.isFace === false) {
+      throw validationFailed(
+        [
+          {
+            path: 'faceImage',
+            message: `Face check failed${ai.reason ? `: ${ai.reason}` : ''}. Look straight at the camera in good light.`,
+          },
+        ],
+        'Face not accepted by AI check',
+      );
     }
   } else if (input.method !== 'BIOMETRIC') {
     throw forbidden('Manual attendance must be recorded by a foreman');
   }
 
-  const deviceId = `pk:${credentialId}`;
-  const { count } = await repo.bindDevice(employee.id, deviceId);
-  if (count !== 1) {
-    await recordAudit({
-      actor: user,
-      action: 'DEVICE_REFUSED',
-      entityType: 'Employee',
-      entityId: employee.id,
-    });
-    throw forbidden('Passkey does not match the existing binding. Ask HR to reset your device.');
+  if (credentialId) {
+    const deviceId = `pk:${credentialId}`;
+    const { count } = await repo.bindDevice(employee.id, deviceId);
+    if (count !== 1) {
+      await recordAudit({
+        actor: user,
+        action: 'DEVICE_REFUSED',
+        entityType: 'Employee',
+        entityId: employee.id,
+      });
+      throw forbidden('Passkey does not match the existing binding. Ask HR to reset your device.');
+    }
+    return deviceId;
   }
-  return deviceId;
+  // Face scan identified the employee; no passkey credential is bound to it.
+  return `face:${employee.id}`;
 }
 
 async function openAttendance(
