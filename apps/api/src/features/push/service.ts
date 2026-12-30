@@ -3,6 +3,7 @@ import type { SessionUser } from '../../auth/session.js';
 import { prisma } from '../../db.js';
 import { forbidden, notFound } from '../../errors.js';
 import { readSetting, setSetting } from '../settings/service.js';
+import { decryptField, encryptField } from '../../crypto/field.js';
 import { recordAudit } from '../audit/service.js';
 
 export interface PushKeys {
@@ -16,9 +17,34 @@ export interface PushSubscriptionInput {
 }
 
 /** Reads the VAPID config, generating and storing a key pair the first time. */
-export async function ensureVapid(): Promise<{ publicKey: string; privateKey: string; subject: string }> {
-  let publicKey = await readSetting('push.publicKey');
-  let privateKey = await readSetting('push.privateKey');
+export async function ensureVapid(): Promise<{
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+}> {
+  const rows = await prisma.appSetting.findMany({
+    where: { key: { in: ['push.publicKey', 'push.privateKey'] } },
+  });
+  const map = new Map(rows.map((row) => [row.key, row.value]));
+  let publicKey = map.get('push.publicKey') ?? null;
+  let privateKey: string | null = null;
+  const rawPrivate = map.get('push.privateKey');
+  if (rawPrivate) {
+    try {
+      if (rawPrivate.startsWith('v1:')) {
+        privateKey = decryptField(rawPrivate);
+      } else {
+        privateKey = rawPrivate;
+        // Legacy plain value from the first deploy: encrypt it at rest now.
+        await prisma.appSetting.update({
+          where: { key: 'push.privateKey' },
+          data: { value: encryptField(rawPrivate) },
+        });
+      }
+    } catch {
+      privateKey = null;
+    }
+  }
   if (!publicKey || !privateKey) {
     const keys = webpush.generateVAPIDKeys();
     publicKey = keys.publicKey;
@@ -30,12 +56,11 @@ export async function ensureVapid(): Promise<{ publicKey: string; privateKey: st
     });
     await prisma.appSetting.upsert({
       where: { key: 'push.privateKey' },
-      update: { value: privateKey },
-      create: { key: 'push.privateKey', value: privateKey },
+      update: { value: encryptField(privateKey) },
+      create: { key: 'push.privateKey', value: encryptField(privateKey) },
     });
   }
-  const subject =
-    (await readSetting('push.subject')) ?? 'mailto:admin@mrabsorbermelaka.biz.id';
+  const subject = (await readSetting('push.subject')) ?? 'mailto:admin@mrabsorbermelaka.biz.id';
   return { publicKey, privateKey, subject };
 }
 
@@ -122,7 +147,12 @@ export async function sendPushToEmployees(
   if (subscriptions.length === 0) return 0;
   const vapid = await ensureVapid().catch(() => null);
   if (!vapid) return 0;
-  webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+  try {
+    webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+  } catch (error) {
+    console.warn('[push] invalid VAPID config', error instanceof Error ? error.message : error);
+    return 0;
+  }
   const data = JSON.stringify({
     title: payload.title,
     body: payload.body,
@@ -154,11 +184,19 @@ export async function sendPushToEmployees(
 }
 
 export async function sendPushTest(user: SessionUser) {
-  const count = await sendPushToEmployees([user.employeeId], {
-    title: 'MR Absorber HR',
-    body: 'Ujian notifikasi push berjaya.',
-    url: '/',
-    tag: 'push-test',
-  });
-  return { ok: count > 0, sent: count };
+  try {
+    const count = await sendPushToEmployees([user.employeeId], {
+      title: 'MR Absorber HR',
+      body: 'Ujian notifikasi push berjaya.',
+      url: '/',
+      tag: 'push-test',
+    });
+    return { ok: count > 0, sent: count };
+  } catch (error) {
+    return {
+      ok: false,
+      sent: 0,
+      error: error instanceof Error ? error.message : 'Push failed',
+    };
+  }
 }

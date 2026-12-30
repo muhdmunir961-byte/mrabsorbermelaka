@@ -20,6 +20,7 @@ const PUBLIC_KEYS = new Set([
 export function isSecretKey(key: string): boolean {
   if (/^ai\.configured$/i.test(key)) return false;
   if (/^push\.publicKey$/i.test(key)) return false;
+  if (/^push\.privateKey$/i.test(key)) return true;
   return (
     /^ai\.apiKey$/i.test(key) ||
     /^ai\./i.test(key) ||
