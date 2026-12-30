@@ -3,7 +3,14 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { aiChat, getAiConfig, listAiModels, liveContext, resetAiConfig, saveAiConfig } from './service.js';
+import {
+  aiChat,
+  getAiConfig,
+  listAiModels,
+  liveContext,
+  resetAiConfig,
+  saveAiConfig,
+} from './service.js';
 
 const SaveConfigInput = z
   .object({

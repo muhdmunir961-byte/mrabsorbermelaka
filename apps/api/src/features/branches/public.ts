@@ -139,14 +139,12 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const customer = readCustomer(request);
       if (!customer) {
-        return reply
-          .code(401)
-          .send({
-            error: {
-              code: 'UNAUTHENTICATED',
-              message: 'Log masuk Google dahulu untuk beri rating.',
-            },
-          });
+        return reply.code(401).send({
+          error: {
+            code: 'UNAUTHENTICATED',
+            message: 'Log masuk Google dahulu untuk beri rating.',
+          },
+        });
       }
       const { code } = parseInput(BranchCodeParams, request.params);
       const input = parseInput(ReviewInput, request.body);
@@ -191,14 +189,12 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const customer = readCustomer(request);
       if (!customer) {
-        return reply
-          .code(401)
-          .send({
-            error: {
-              code: 'UNAUTHENTICATED',
-              message: 'Log masuk Google dahulu untuk minta temujanji.',
-            },
-          });
+        return reply.code(401).send({
+          error: {
+            code: 'UNAUTHENTICATED',
+            message: 'Log masuk Google dahulu untuk minta temujanji.',
+          },
+        });
       }
       const { code } = parseInput(BranchCodeParams, request.params);
       const input = parseInput(AppointmentRequestInput, request.body);
@@ -393,7 +389,9 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
         if (!employee || employee.branchId !== branch.id) {
           return reply
             .code(400)
-            .send({ error: { code: 'VALIDATION_FAILED', message: 'Mekanik bukan daripada cawangan ini' } });
+            .send({
+              error: { code: 'VALIDATION_FAILED', message: 'Mekanik bukan daripada cawangan ini' },
+            });
         }
         mechanicId = employee.id;
         mechanicName = employee.fullName;
@@ -408,7 +406,9 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
         if (!job || job.branchId !== branch.id) {
           return reply
             .code(400)
-            .send({ error: { code: 'VALIDATION_FAILED', message: 'Job bukan daripada cawangan ini' } });
+            .send({
+              error: { code: 'VALIDATION_FAILED', message: 'Job bukan daripada cawangan ini' },
+            });
         }
         jobId = job.id;
         plateNumber = job.vehicle.plateNumber;
@@ -427,7 +427,9 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
       if (recent) {
         return reply
           .code(429)
-          .send({ error: { code: 'RATE_LIMITED', message: 'Rating baru dihantar. Cuba lagi sebentar.' } });
+          .send({
+            error: { code: 'RATE_LIMITED', message: 'Rating baru dihantar. Cuba lagi sebentar.' },
+          });
       }
       const review = await prisma.branchReview.create({
         data: {
@@ -450,7 +452,13 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
         action: 'COUNTER_REVIEW',
         entityType: 'BranchReview',
         entityId: review.id,
-        metadata: { branch: branch.code, stars: input.stars, mechanicId, mechanicName, plateNumber },
+        metadata: {
+          branch: branch.code,
+          stars: input.stars,
+          mechanicId,
+          mechanicName,
+          plateNumber,
+        },
       });
       if (input.stars <= 2) {
         try {

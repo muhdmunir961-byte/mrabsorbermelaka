@@ -116,7 +116,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         });
         const { createHmac } = await import('node:crypto');
         const body = Buffer.from(
-          JSON.stringify({ customerId: customer.id, email: identity.email, exp: Date.now() + 12 * 3600_000 }),
+          JSON.stringify({
+            customerId: customer.id,
+            email: identity.email,
+            exp: Date.now() + 12 * 3600_000,
+          }),
         ).toString('base64url');
         const sig = createHmac('sha256', env.SESSION_SECRET).update(body).digest('base64url');
         reply.setCookie('mr_customer', `${body}.${sig}`, {
@@ -130,8 +134,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         const base = env.APP_BASE_URL ?? '/';
         const target = new URL(base.startsWith('http') ? base : 'http://local', 'http://local');
         target.searchParams.set('review', '1');
-        if (saved.next) target.searchParams.set('branch', saved.next.replace(/[^A-Z_]/gi, '').toUpperCase());
-        return reply.redirect(base.startsWith('http') ? target.toString() : `${target.pathname}${target.search}`);
+        if (saved.next)
+          target.searchParams.set('branch', saved.next.replace(/[^A-Z_]/gi, '').toUpperCase());
+        return reply.redirect(
+          base.startsWith('http') ? target.toString() : `${target.pathname}${target.search}`,
+        );
       }
       const user = await loginWithGoogle(identity);
       const token = await createSession(
@@ -219,10 +226,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/sessions/:sessionId', async (request, reply) => {
     const user = await currentUser(request);
-    const { sessionId } = parseInput(
-      z.object({ sessionId: z.uuid() }).strict(),
-      request.params,
-    );
+    const { sessionId } = parseInput(z.object({ sessionId: z.uuid() }).strict(), request.params);
     const { prisma } = await import('../../db.js');
     const row = await prisma.session.findUnique({ where: { id: sessionId } });
     if (!row || row.employeeId !== user.employeeId) {

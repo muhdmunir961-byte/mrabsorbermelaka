@@ -252,7 +252,6 @@ export async function getReference(employeeId: string): Promise<string | null> {
   return row ? decryptField(row.referenceEnc) : null;
 }
 
-
 /**
  * Counter face check (no login): compares one capture against the descriptors of
  * today's active mechanics at a branch and returns the closest match inside the
@@ -292,7 +291,11 @@ export async function matchCounterFace(
     if (!best || distance < best.distance) best = { employeeId: candidate.employeeId, distance };
   }
   if (!best || best.distance > env.FACE_MATCH_THRESHOLD) {
-    return { matched: false, employeeId: null, message: 'Wajah tidak sepadan dengan mekanik aktif.' };
+    return {
+      matched: false,
+      employeeId: null,
+      message: 'Wajah tidak sepadan dengan mekanik aktif.',
+    };
   }
   return { matched: true, employeeId: best.employeeId, message: 'Wajah sepadan.' };
 }

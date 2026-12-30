@@ -47,6 +47,11 @@ async function start(): Promise<Matcher> {
         response.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html>
 <script type="module">
 import * as faceapi from '/dist/face-api.esm.js';
+// Force the CPU backend: in headless Chromium (no GPU / software GL) tfjs tries
+// WebGL and crashes the renderer ("clientWaitSync" loop), which closed the page
+// and made every face check fail with "Target page has been closed".
+await faceapi.tf.setBackend('cpu');
+await faceapi.tf.ready();
 await faceapi.nets.tinyFaceDetector.loadFromUri('/model');
 await faceapi.nets.faceLandmark68Net.loadFromUri('/model');
 await faceapi.nets.faceRecognitionNet.loadFromUri('/model');
@@ -150,7 +155,7 @@ window.ready = true;
     ...(env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
       ? { executablePath: env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
       : {}),
-    args: ['--disable-dev-shm-usage', '--no-sandbox'],
+    args: ['--disable-dev-shm-usage', '--no-sandbox', '--disable-gpu'],
   });
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/`);
@@ -171,6 +176,35 @@ async function getMatcher(): Promise<Matcher> {
     });
   }
   return matcherPromise;
+}
+
+/** Drops a crashed/closed Chromium so the next call starts a fresh one. */
+async function resetMatcher(): Promise<void> {
+  const pending = matcherPromise;
+  matcherPromise = null;
+  if (!pending) return;
+  try {
+    const matcher = await pending;
+    await matcher.browser.close().catch(() => null);
+    matcher.server.close();
+  } catch {
+    // already gone
+  }
+}
+
+/** Runs a page evaluation; one crash (closed renderer) is retried on a fresh browser. */
+async function evaluateInMatcher<T>(fn: (page: Page) => Promise<T>): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const matcher = await getMatcher();
+      return await fn(matcher.page);
+    } catch (error) {
+      lastError = error;
+      await resetMatcher();
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Face matcher failed');
 }
 
 /** Starts Chromium and loads the models so the first employee scan is not slow. */
@@ -194,20 +228,21 @@ export interface FaceDescribeResult {
 
 /** Extracts the 128-float face descriptor plus box metadata from a data URL image. */
 export async function describeFace(dataUrl: string): Promise<FaceDescribeResult> {
-  const matcher = await getMatcher();
-  const outcome = await matcher.page.evaluate(
-    (src) =>
-      (
-        window as unknown as {
-          faceDescribe: (s: string) => Promise<{
-            descriptor: number[] | null;
-            box?: { x: number; y: number; width: number; height: number };
-            imageWidth?: number;
-            imageHeight?: number;
-          }>;
-        }
-      ).faceDescribe(src),
-    dataUrl,
+  const outcome = await evaluateInMatcher((page) =>
+    page.evaluate(
+      (src) =>
+        (
+          window as unknown as {
+            faceDescribe: (s: string) => Promise<{
+              descriptor: number[] | null;
+              box?: { x: number; y: number; width: number; height: number };
+              imageWidth?: number;
+              imageHeight?: number;
+            }>;
+          }
+        ).faceDescribe(src),
+      dataUrl,
+    ),
   );
   if (!outcome.descriptor || outcome.descriptor.length !== 128 || !outcome.box) {
     return {
@@ -260,18 +295,19 @@ export async function matchEnrollment(
     // Malformed / legacy plain text: fall through to image comparison.
   }
   if (parsed && Array.isArray(parsed.descriptor) && parsed.descriptor.length === 128) {
-    const matcher = await getMatcher();
-    const outcome = await matcher.page.evaluate(
-      (args) =>
-        (
-          window as unknown as {
-            faceCompareDescriptor: (
-              d: number[],
-              c: string,
-            ) => Promise<{ distance: number | null }>;
-          }
-        ).faceCompareDescriptor(args.descriptor, args.capture),
-      { descriptor: parsed.descriptor, capture: captureDataUrl },
+    const outcome = await evaluateInMatcher((page) =>
+      page.evaluate(
+        (args) =>
+          (
+            window as unknown as {
+              faceCompareDescriptor: (
+                d: number[],
+                c: string,
+              ) => Promise<{ distance: number | null }>;
+            }
+          ).faceCompareDescriptor(args.descriptor, args.capture),
+        { descriptor: parsed.descriptor as number[], capture: captureDataUrl },
+      ),
     );
     if (outcome.distance === null) {
       return {
@@ -317,17 +353,17 @@ export async function compareFaces(
   captureDataUrl: string,
   threshold = 0.45,
 ): Promise<FaceMatchResult> {
-  const matcher = await getMatcher();
-
   // A single expression: the page owns the helper, so nothing is evaluated here.
-  const outcome = await matcher.page.evaluate(
-    (args) =>
-      (
-        window as unknown as {
-          faceCompare: (a: string, b: string) => Promise<{ distance: number | null }>;
-        }
-      ).faceCompare(args.reference, args.capture),
-    { reference: referenceDataUrl, capture: captureDataUrl },
+  const outcome = await evaluateInMatcher((page) =>
+    page.evaluate(
+      (args) =>
+        (
+          window as unknown as {
+            faceCompare: (a: string, b: string) => Promise<{ distance: number | null }>;
+          }
+        ).faceCompare(args.reference, args.capture),
+      { reference: referenceDataUrl, capture: captureDataUrl },
+    ),
   );
 
   if (outcome.distance === null) {

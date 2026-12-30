@@ -58,7 +58,13 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
   app.post('/checkout', async (request, reply) => {
     const user = await requireRole(request, OPERATIONS_ROLES);
     const input = parseInput(
-      z.object({ qrToken: z.string().trim().min(3).max(120), jobId: z.uuid(), quantity: z.int().min(1).max(100).optional() }).strict(),
+      z
+        .object({
+          qrToken: z.string().trim().min(3).max(120),
+          jobId: z.uuid(),
+          quantity: z.int().min(1).max(100).optional(),
+        })
+        .strict(),
       request.body,
     );
     return reply.code(201).send(await checkoutItemByQr(user, input));
@@ -99,10 +105,7 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/jobs/:jobId/usage', async (request) => {
     await currentUser(request);
-    const { jobId } = parseInput(
-      z.object({ jobId: z.uuid() }).strict(),
-      request.params,
-    );
+    const { jobId } = parseInput(z.object({ jobId: z.uuid() }).strict(), request.params);
     return { items: await jobStockUsage(jobId) };
   });
 

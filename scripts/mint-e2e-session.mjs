@@ -33,7 +33,13 @@ const tokenHash = createHash('sha256').update(token).digest('hex');
 const client = createClient({ url, ...(authToken ? { authToken } : {}) });
 await client.execute({
   sql: 'INSERT INTO "Session" ("id","employeeId","tokenHash","expiresAt","lastSeenAt") VALUES (?,?,?,?,?)',
-  args: [sessionId, employeeId, tokenHash, new Date(expiresAt * 1000).toISOString(), new Date().toISOString()],
+  args: [
+    sessionId,
+    employeeId,
+    tokenHash,
+    new Date(expiresAt * 1000).toISOString(),
+    new Date().toISOString(),
+  ],
 });
 client.close();
 process.stdout.write(token);

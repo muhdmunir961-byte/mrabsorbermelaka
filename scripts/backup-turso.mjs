@@ -21,16 +21,20 @@ const includeRows = process.argv.includes('--rows');
 mkdirSync(outDir, { recursive: true });
 const client = createClient({ url, ...(authToken ? { authToken } : {}) });
 
-const tables = (await client.execute(
-  "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-)).rows.map((r) => String(r.name));
+const tables = (
+  await client.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+  )
+).rows.map((r) => String(r.name));
 
 const dump = { createdAt: new Date().toISOString(), tables: {} };
 let totalRows = 0;
 for (const table of tables) {
   const count = await client.execute(`SELECT COUNT(*) AS c FROM "${table}"`);
   const rows = await client.execute(`SELECT * FROM "${table}"`);
-  const checksum = createHash('sha256').update(JSON.stringify(rows.rows.map((r) => ({ ...r })))).digest('hex');
+  const checksum = createHash('sha256')
+    .update(JSON.stringify(rows.rows.map((r) => ({ ...r }))))
+    .digest('hex');
   const n = Number(count.rows[0]?.c ?? 0);
   totalRows += n;
   dump.tables[table] = { rows: n, checksum, ...(includeRows ? { data: rows.rows } : {}) };

@@ -128,7 +128,6 @@ export async function recordStockMovement(
   return applyStockMovement(user, item, branch, input);
 }
 
-
 /** One low-stock alert per item/branch per 12 hours, in-app + Telegram. */
 async function alertLowStock(
   itemId: string,
@@ -287,9 +286,14 @@ async function applyStockMovement(
       select: { quantity: true },
     });
     if (level && level.quantity <= item.minLevel) {
-      await alertLowStock(item.id, item.name, item.unit, item.minLevel, branch.code, level.quantity).catch(
-        () => null,
-      );
+      await alertLowStock(
+        item.id,
+        item.name,
+        item.unit,
+        item.minLevel,
+        branch.code,
+        level.quantity,
+      ).catch(() => null);
     }
   }
   return {
@@ -379,7 +383,9 @@ export async function scanStockOut(
   input: { qrToken: string; branchCode?: 'MELAKA_UTAMA' | 'SUNGAI_UDANG'; jobId?: string },
 ) {
   const scope = await branchScope(user);
-  const branch = await branchByCode(input.branchCode ?? user.branchCode ?? (await employeeBranchCode(user)));
+  const branch = await branchByCode(
+    input.branchCode ?? user.branchCode ?? (await employeeBranchCode(user)),
+  );
   if (!scope.all && !scope.branchIds.includes(branch.id)) {
     throw forbidden('Cawangan ini bukan cawangan anda');
   }
@@ -453,7 +459,9 @@ export async function scanStockOut(
 /** Current job(s) in the bay for the scan page header. */
 export async function scanContext(user: SessionUser, branchCode?: string) {
   const scope = await branchScope(user);
-  const branch = await branchByCode(branchCode ?? user.branchCode ?? (await employeeBranchCode(user)));
+  const branch = await branchByCode(
+    branchCode ?? user.branchCode ?? (await employeeBranchCode(user)),
+  );
   if (!scope.all && !scope.branchIds.includes(branch.id)) {
     throw forbidden('Cawangan ini bukan cawangan anda');
   }
@@ -469,7 +477,12 @@ export async function scanContext(user: SessionUser, branchCode?: string) {
     },
   });
   const recent = await prisma.stockMovement.findMany({
-    where: { branchId: branch.id, delta: { lt: 0 }, reversedAt: null, createdAt: { gte: new Date(Date.now() - 12 * 3600_000) } },
+    where: {
+      branchId: branch.id,
+      delta: { lt: 0 },
+      reversedAt: null,
+      createdAt: { gte: new Date(Date.now() - 12 * 3600_000) },
+    },
     orderBy: { createdAt: 'desc' },
     take: 5,
     include: { item: { select: { name: true, sku: true } } },
