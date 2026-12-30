@@ -109,7 +109,7 @@ window.faceDescribe = async (src) => {
 // Fast box-only detection for the live camera position check. Skips the
 // landmarks + 128-d descriptor (which cost seconds on CPU).
 window.faceBox = async (src) => {
-  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.3 });
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
   const img = await new Promise((resolve) => {
     const el = new Image();
     el.onload = () => resolve(el);
