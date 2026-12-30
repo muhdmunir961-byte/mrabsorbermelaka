@@ -72,6 +72,20 @@ export async function buildApp(): Promise<FastifyInstance> {
     crossOriginResourcePolicy: { policy: 'same-site' },
     referrerPolicy: { policy: 'no-referrer' },
   });
+  // Some clients send `content-type: application/json` with no body (e.g. POST /push/test).
+  // Treat an empty body as an empty object instead of failing with 400.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+    if (!body || !String(body).trim()) {
+      done(null, {});
+      return;
+    }
+    try {
+      done(null, JSON.parse(String(body)));
+    } catch (error) {
+      done(error as Error, undefined);
+    }
+  });
+
   await app.register(cors, { origin: allowedOrigins, credentials: true });
   await app.register(cookie, { secret: env.SESSION_SECRET });
   await app.register(rateLimit, {
