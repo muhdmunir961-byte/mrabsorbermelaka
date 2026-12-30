@@ -114,12 +114,16 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
   }
 
   const distance = branchDistance(targetBranch, input.latitude, input.longitude);
-  if (distance > targetBranch.geofenceRadiusM) {
+  // Phone GPS is a circle, not a point: a fix reported as ±40 m may really be
+  // at the shop. Allow the reported accuracy (capped) on top of the radius.
+  const accuracy = Math.min(Math.max(Math.round(input.accuracy ?? 0), 25), 120);
+  const allowed = targetBranch.geofenceRadiusM + accuracy;
+  if (distance > allowed) {
     throw validationFailed(
       [
         {
           path: 'location',
-          message: `You are ${distance} m from ${targetBranch.name}. Clock-in must be within ${targetBranch.geofenceRadiusM} m.`,
+          message: `You are ${distance} m from ${targetBranch.name}. Clock-in must be within ${allowed} m.`,
         },
       ],
       'Outside the workshop geofence',

@@ -20,6 +20,8 @@ export const ClockInInput = z
     method: ClockMethod,
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
+    /** Reported GPS accuracy in metres (the fix is a circle, not a point). */
+    accuracy: z.number().min(0).max(5000).optional(),
     /** Branch the employee is clocking in at; defaults to their home branch. */
     branchCode: BranchCode.optional(),
     /** COVER or SWAP when working at a branch other than the home branch. */
