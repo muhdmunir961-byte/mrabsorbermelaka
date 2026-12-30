@@ -89,7 +89,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cors, { origin: allowedOrigins, credentials: true });
   await app.register(cookie, { secret: env.SESSION_SECRET });
   await app.register(rateLimit, {
-    max: 120,
+    max: 400,
     timeWindow: '1 minute',
     // Cloudflare does not send X-Forwarded-For to the origin, so req.ip is the
     // edge address and changes between requests — every request landed in its own
