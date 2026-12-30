@@ -22,15 +22,22 @@ export type VerifyInput = z.infer<typeof VerifyInput>;
 export const CheckInput = z.object({ image: FaceImage }).strict();
 export type CheckInput = z.infer<typeof CheckInput>;
 
-/** Strict oval rules: the whole face box must sit inside the oval guide. */
+/**
+ * Oval rules. Phones hold the camera close, so a selfie normally fills most of
+ * the frame: the upper size bound is only a sanity cap, and a big face is
+ * accepted without the frame-margin test (the box is allowed to touch the
+ * edges). Only a face that is clearly too small or badly off-centre is refused.
+ */
 export const OVAL_RULES = {
-  maxCenterOffsetX: 0.12,
-  maxCenterOffsetY: 0.14,
-  minSize: 0.24,
-  maxSize: 0.82,
-  /** Face box must stay inside these margins of the frame. */
-  marginX: 0.08,
-  marginY: 0.04,
+  maxCenterOffsetX: 0.22,
+  maxCenterOffsetY: 0.24,
+  minSize: 0.16,
+  maxSize: 1.10,
+  /** Face box must stay inside these margins of the frame when it is small. */
+  marginX: 0.02,
+  marginY: 0.01,
+  /** From this size up the face is a close selfie and may touch the edges. */
+  bigFace: 0.55,
 } as const;
 
 export interface OvalCheck {
@@ -46,7 +53,7 @@ export function checkOval(described: FaceDescribeResult): OvalCheck {
   if (!described.faceFound || !described.box) {
     return {
       ok: false,
-      message: 'Tiada wajah dikesan. Pastikan wajah betul-betul dalam oval dan pencahayaan cukup.',
+      message: 'No face detected. Keep your face inside the oval with good lighting.',
       centerOffsetX: null,
       centerOffsetY: null,
       sizeRatio: null,
@@ -63,14 +70,15 @@ export function checkOval(described: FaceDescribeResult): OvalCheck {
   const top = box.y / ih;
   const bottom = (box.y + box.height) / ih;
   const inside =
-    left >= OVAL_RULES.marginX &&
-    right <= 1 - OVAL_RULES.marginX &&
-    top >= OVAL_RULES.marginY &&
-    bottom <= 1 - OVAL_RULES.marginY;
+    size >= OVAL_RULES.bigFace ||
+    (left >= OVAL_RULES.marginX &&
+      right <= 1 - OVAL_RULES.marginX &&
+      top >= OVAL_RULES.marginY &&
+      bottom <= 1 - OVAL_RULES.marginY);
   if (size < OVAL_RULES.minSize) {
     return {
       ok: false,
-      message: 'Wajah terlalu kecil. Dekatkan kamera dan letak wajah penuh dalam oval.',
+      message: 'Face is too small. Move a little closer and fill the oval.',
       centerOffsetX: offX,
       centerOffsetY: offY,
       sizeRatio: size,
@@ -79,7 +87,7 @@ export function checkOval(described: FaceDescribeResult): OvalCheck {
   if (size > OVAL_RULES.maxSize) {
     return {
       ok: false,
-      message: 'Wajah terlalu dekat. Jauhkan kamera sikit dan letak wajah dalam oval.',
+      message: 'Face is too close. Hold the phone a little further away.',
       centerOffsetX: offX,
       centerOffsetY: offY,
       sizeRatio: size,
@@ -88,7 +96,7 @@ export function checkOval(described: FaceDescribeResult): OvalCheck {
   if (offX > OVAL_RULES.maxCenterOffsetX || offY > OVAL_RULES.maxCenterOffsetY || !inside) {
     return {
       ok: false,
-      message: 'Wajah mesti betul-betul di dalam oval. Letak wajah di tengah dan cuba lagi.',
+      message: 'Keep your face centred inside the oval and try again.',
       centerOffsetX: offX,
       centerOffsetY: offY,
       sizeRatio: size,
@@ -96,7 +104,7 @@ export function checkOval(described: FaceDescribeResult): OvalCheck {
   }
   return {
     ok: true,
-    message: 'Wajah berada di dalam oval.',
+    message: 'Face is inside the oval.',
     centerOffsetX: offX,
     centerOffsetY: offY,
     sizeRatio: size,
@@ -139,7 +147,7 @@ export async function checkFace(_user: SessionUser, input: CheckInput): Promise<
     return {
       faceFound: false,
       centered: false,
-      message: 'Tiada wajah dikesan. Pastikan wajah dalam oval dan pencahayaan cukup.',
+      message: 'No face detected. Keep your face inside the oval with good lighting.',
       centerOffsetX: null,
       centerOffsetY: null,
       sizeRatio: null,
@@ -162,7 +170,7 @@ export async function enroll(user: SessionUser, input: EnrollInput): Promise<Enr
     throw validationFailed([
       {
         path: 'image',
-        message: 'Tiada wajah dikesan. Ambil gambar semula dengan pencahayaan yang cukup.',
+        message: 'No face detected. Take another photo with good lighting.',
       },
     ]);
   }
@@ -222,7 +230,7 @@ export interface VerifyResult {
 export async function verify(user: SessionUser, input: VerifyInput): Promise<VerifyResult> {
   const row = await repo.find(user.employeeId);
   if (!row) {
-    throw conflict('Wajah anda belum didaftarkan. Daftar wajah dahulu.');
+    throw conflict('Your face is not enrolled yet. Enrol your face first.');
   }
 
   const stored = decryptField(row.descriptorEnc);
@@ -233,7 +241,7 @@ export async function verify(user: SessionUser, input: VerifyInput): Promise<Ver
       matched: false,
       distance: null,
       threshold: result.threshold,
-      message: 'Tiada wajah dikesan dalam gambar.',
+      message: 'No face detected in the image.',
     };
   }
 
@@ -242,8 +250,8 @@ export async function verify(user: SessionUser, input: VerifyInput): Promise<Ver
     distance: result.distance,
     threshold: result.threshold,
     message: result.match
-      ? 'Wajah sepadan.'
-      : `Wajah tidak sepadan (jarak ${result.distance}, had ${result.threshold}).`,
+      ? 'Face matched.'
+      : `Face did not match (distance ${result.distance}, limit ${result.threshold}).`,
   };
 }
 
@@ -262,11 +270,11 @@ export async function matchCounterFace(
   image: string,
 ): Promise<{ matched: boolean; employeeId: string | null; message: string }> {
   if (candidates.length === 0) {
-    return { matched: false, employeeId: null, message: 'Tiada mekanik aktif berdaftar wajah' };
+    return { matched: false, employeeId: null, message: 'No active mechanics with an enrolled face' };
   }
   const described = await describeFace(image);
   if (!described.faceFound || !described.descriptor) {
-    return { matched: false, employeeId: null, message: 'Tiada wajah dikesan dalam gambar.' };
+    return { matched: false, employeeId: null, message: 'No face detected in the image.' };
   }
   let best: { employeeId: string; distance: number } | null = null;
   for (const candidate of candidates) {
@@ -294,10 +302,10 @@ export async function matchCounterFace(
     return {
       matched: false,
       employeeId: null,
-      message: 'Wajah tidak sepadan dengan mekanik aktif.',
+      message: 'Face did not match an active mechanic.',
     };
   }
-  return { matched: true, employeeId: best.employeeId, message: 'Wajah sepadan.' };
+  return { matched: true, employeeId: best.employeeId, message: 'Face matched.' };
 }
 
 export { notFound };
