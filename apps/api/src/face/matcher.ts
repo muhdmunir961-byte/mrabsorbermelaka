@@ -60,15 +60,17 @@ await faceapi.nets.faceRecognitionNet.loadFromUri('/model');
 // this, so no function body is ever shipped from Node into the browser.
 window.faceCompare = async (reference, capture, threshold) => {
   const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
-  const load = (src) => new Promise((resolve, reject) => {
+  const load = (src) => new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('image load failed'));
+    img.onerror = () => resolve(null);
     img.src = src;
   });
   const describe = async (src) => {
+    const img = await load(src);
+    if (!img) return null;
     const result = await faceapi
-      .detectSingleFace(await load(src), options)
+      .detectSingleFace(img, options)
       .withFaceLandmarks()
       .withFaceDescriptor();
     return result ? result.descriptor : null;
@@ -83,12 +85,13 @@ window.faceCompare = async (reference, capture, threshold) => {
 // store the encrypted descriptor instead of re-detecting on every check).
 window.faceDescribe = async (src) => {
   const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
-  const img = await new Promise((resolve, reject) => {
+  const img = await new Promise((resolve) => {
     const el = new Image();
     el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('image load failed'));
+    el.onerror = () => resolve(null);
     el.src = src;
   });
+  if (!img) return { descriptor: null };
   const result = await faceapi
     .detectSingleFace(img, options)
     .withFaceLandmarks()
@@ -107,12 +110,13 @@ window.faceDescribe = async (src) => {
 // stored reference photo.
 window.faceCompareDescriptor = async (descriptor, capture) => {
   const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
-  const img = await new Promise((resolve, reject) => {
+  const img = await new Promise((resolve) => {
     const el = new Image();
     el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('image load failed'));
+    el.onerror = () => resolve(null);
     el.src = capture;
   });
+  if (!img) return { distance: null };
   const result = await faceapi
     .detectSingleFace(img, options)
     .withFaceLandmarks()
