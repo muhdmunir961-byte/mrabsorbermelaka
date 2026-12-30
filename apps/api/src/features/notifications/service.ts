@@ -1,6 +1,7 @@
 import { prisma } from '../../db.js';
 import type { SessionUser } from '../../auth/session.js';
 import { notFound } from '../../errors.js';
+import { sendPushToEmployees } from '../push/service.js';
 
 export async function listNotifications(user: SessionUser) {
   const [items, unreadCount] = await Promise.all([
@@ -61,6 +62,13 @@ export async function notifyEmployees(
       error instanceof Error ? error.message : error,
     );
   }
+  // Web Push is best effort: an unreachable push service must never fail the action.
+  await sendPushToEmployees(employeeIds, {
+    title: input.title,
+    body: input.body,
+    tag: input.kind,
+    url: '/',
+  }).catch(() => null);
 }
 
 export async function listAnnouncements(user: SessionUser) {

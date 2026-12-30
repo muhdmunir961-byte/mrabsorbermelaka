@@ -20,6 +20,7 @@ import { inventoryRoutes } from './features/inventory/routes.js';
 import { appointmentRoutes } from './features/appointments/routes.js';
 import { passkeyRoutes } from './features/passkeys/routes.js';
 import { settingRoutes } from './features/settings/routes.js';
+import { pushRoutes } from './features/push/routes.js';
 import { aiRoutes } from './features/ai/routes.js';
 import { notificationRoutes } from './features/notifications/routes.js';
 import { authRoutes } from './features/auth/routes.js';
@@ -212,6 +213,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(appointmentRoutes, { prefix: '/appointments' });
       await scope.register(passkeyRoutes, { prefix: '/passkeys' });
       await scope.register(settingRoutes, { prefix: '/settings' });
+      await scope.register(pushRoutes, { prefix: '/push' });
       await scope.register(aiRoutes, { prefix: '/ai' });
     },
     { prefix: '/api/v1' },

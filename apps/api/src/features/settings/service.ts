@@ -19,6 +19,7 @@ const PUBLIC_KEYS = new Set([
 /** API keys, tokens and AI credentials: PRODUCER only, encrypted at rest. */
 export function isSecretKey(key: string): boolean {
   if (/^ai\.configured$/i.test(key)) return false;
+  if (/^push\.publicKey$/i.test(key)) return false;
   return (
     /^ai\.apiKey$/i.test(key) ||
     /^ai\./i.test(key) ||

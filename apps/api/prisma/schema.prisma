@@ -72,11 +72,27 @@ model Employee {
   faceEnrollment FaceEnrollment?
   passkeys       PasskeyCredential[]
   sessions       Session[]
+  pushSubscriptions PushSubscription[]
 
   @@index([branchId, status])
   @@index([role])
 }
 
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  employeeId String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+}
 
 model Session {
   id         String    @id @default(uuid())
