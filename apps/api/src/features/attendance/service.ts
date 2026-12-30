@@ -183,7 +183,10 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
     // AI identifier: a vision model also confirms this is one real, clear face.
     // When the model is busy or has no key the descriptor match above stands alone.
     const ai = await verifyFaceWithAi(image).catch(() => null);
-    if (ai && ai.isFace === false) {
+    // Only a confident "not a face" blocks the clock-in: the descriptor match
+    // above already proves identity, so a picky AI opinion must not lock out a
+    // real employee who is squinting or in a dim workshop.
+    if (ai && ai.isFace === false && ai.confidence >= 70) {
       throw validationFailed(
         [
           {
