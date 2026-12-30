@@ -387,20 +387,26 @@ export async function extractStockFields(
 const FACE_VERIFY_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export interface AiFaceVerdict {
-  /** True when the picture shows one clear, well-lit human face looking at the camera. */
-  isFace: boolean;
+  /** True when both pictures show the same person. */
+  same: boolean;
   /** 0-100 confidence reported by the model. */
   confidence: number;
   reason: string;
+  /** True when the picture is not one clear face at all (no face, several faces, covered). */
+  isFace: boolean;
 }
 
 /**
- * Second opinion on a face capture. The face-api descriptor decides identity;
- * this only confirms the picture really is a clear face (blocks a photo of a
- * wall, a screen, or a second person). Skipped silently when no AI key is set.
+ * AI identifier: compares the enrolled reference photo with a live capture and
+ * reports whether they are the same person. Used when the local face-api
+ * descriptor is close but not inside the threshold. Returns null when no AI key
+ * is configured or the model cannot be reached.
  */
-export async function verifyFaceWithAi(image: string): Promise<AiFaceVerdict | null> {
-  if (!FACE_VERIFY_IMAGE.test(image)) return null;
+export async function verifyFaceWithAi(
+  reference: string,
+  capture: string,
+): Promise<AiFaceVerdict | null> {
+  if (!FACE_VERIFY_IMAGE.test(reference) || !FACE_VERIFY_IMAGE.test(capture)) return null;
   const [apiKey, baseUrl, model] = await Promise.all([
     readSetting('ai.apiKey'),
     readSetting('ai.baseUrl'),
@@ -409,7 +415,7 @@ export async function verifyFaceWithAi(image: string): Promise<AiFaceVerdict | n
   if (!apiKey) return null;
   const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), 25_000);
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -423,16 +429,18 @@ export async function verifyFaceWithAi(image: string): Promise<AiFaceVerdict | n
           {
             role: 'system',
             content:
-              'You are a strict face-capture checker for an HR attendance system. ' +
-              'Return ONLY one JSON object, no markdown: {"isFace":true|false,"confidence":0-100,"reason":"short English reason"}. ' +
-              'isFace is true only when the image shows exactly one real human face, eyes visible, reasonably centred, well lit, looking at the camera. ' +
-              'Reject: no face, more than one face, covered or cropped face, a photo of a photo/screen, blur or dark image.',
+              'You are a face-identity checker for an HR attendance system. The first image is the enrolled reference photo of the employee; the second is the live capture taken just now. ' +
+              'Return ONLY one JSON object, no markdown: {"same":true|false,"isFace":true|false,"confidence":0-100,"reason":"short English reason"}. ' +
+              'isFace is true only when the second image shows exactly one clear human face. ' +
+              'same is true only when both images show the same person (compare facial structure, not lighting, glasses or angle). ' +
+              'Be strict: different person, a photo of a screen, or an unreadable face means same=false.',
           },
           {
             role: 'user',
             content: [
-              { type: 'text', text: 'Check this attendance selfie.' },
-              { type: 'image_url', image_url: { url: image } },
+              { type: 'text', text: 'Image 1 = enrolled reference. Image 2 = live attendance capture. Same person?' },
+              { type: 'image_url', image_url: { url: reference } },
+              { type: 'image_url', image_url: { url: capture } },
             ],
           },
         ],
@@ -446,7 +454,8 @@ export async function verifyFaceWithAi(image: string): Promise<AiFaceVerdict | n
     if (!parsed) return null;
     const conf = Number(parsed.confidence);
     return {
-      isFace: parsed.isFace === true,
+      same: parsed.same === true,
+      isFace: parsed.isFace !== false,
       confidence: Number.isFinite(conf) ? Math.max(0, Math.min(100, Math.round(conf))) : 0,
       reason: cleanText(parsed.reason, 160) ?? '',
     };

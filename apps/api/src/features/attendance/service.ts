@@ -177,25 +177,28 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
     }
     const stored = decryptField(enrollment.descriptorEnc);
     const result = await matchEnrollment(stored, image, undefined);
-    if (!result.faceFound || !result.match) {
-      throw unauthenticated('Face did not match. Try again or enrol your face again.');
+    let matched = result.faceFound && result.match;
+    if (!matched) {
+      // AI identifier: when the local descriptor is nearby but outside the
+      // threshold, the vision model compares the enrolled reference photo with
+      // the live capture and decides whether it is the same person.
+      const reference = decryptField(enrollment.referenceEnc);
+      const ai = await verifyFaceWithAi(reference, image).catch(() => null);
+      if (ai && ai.isFace && ai.same && ai.confidence >= 70) matched = true;
+      if (!matched && ai && ai.isFace === false && ai.confidence >= 70) {
+        throw validationFailed(
+          [
+            {
+              path: 'faceImage',
+              message: `Face check failed${ai.reason ? `: ${ai.reason}` : ''}. Look straight at the camera in good light.`,
+            },
+          ],
+          'Face not accepted by AI check',
+        );
+      }
     }
-    // AI identifier: a vision model also confirms this is one real, clear face.
-    // When the model is busy or has no key the descriptor match above stands alone.
-    const ai = await verifyFaceWithAi(image).catch(() => null);
-    // Only a confident "not a face" blocks the clock-in: the descriptor match
-    // above already proves identity, so a picky AI opinion must not lock out a
-    // real employee who is squinting or in a dim workshop.
-    if (ai && ai.isFace === false && ai.confidence >= 70) {
-      throw validationFailed(
-        [
-          {
-            path: 'faceImage',
-            message: `Face check failed${ai.reason ? `: ${ai.reason}` : ''}. Look straight at the camera in good light.`,
-          },
-        ],
-        'Face not accepted by AI check',
-      );
+    if (!matched) {
+      throw unauthenticated('Face did not match. Try again or enrol your face again.');
     }
   } else if (input.method !== 'BIOMETRIC') {
     throw forbidden('Manual attendance must be recorded by a foreman');
