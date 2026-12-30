@@ -373,6 +373,36 @@ export function normaliseScanToken(raw: string): string {
   return value;
 }
 
+type ScanMatch = {
+  item: NonNullable<Awaited<ReturnType<typeof prisma.inventoryItem.findFirst>>>;
+  matchedBy: 'qr' | 'sku' | 'batch' | 'series';
+};
+
+async function matchInventoryByCode(token: string): Promise<ScanMatch> {
+  const exact = await prisma.inventoryItem.findFirst({
+    where: { OR: [{ qrToken: token }, { sku: token }] },
+  });
+  if (exact) {
+    return { item: exact, matchedBy: exact.qrToken === token ? 'qr' : 'sku' };
+  }
+  for (const [field, kind] of [
+    ['batchNo', 'batch'],
+    ['seriesNo', 'series'],
+  ] as const) {
+    const rows = await prisma.inventoryItem.findMany({
+      where: { [field]: { equals: token, mode: 'insensitive' } },
+      take: 3,
+    });
+    if (rows.length === 1 && rows[0]) return { item: rows[0], matchedBy: kind };
+    if (rows.length > 1) {
+      throw conflict(
+        `Nombor ${kind === 'batch' ? 'batch' : 'siri'} ${token} ada pada ${rows.length} item. Scan QR pada label.`,
+      );
+    }
+  }
+  throw notFound('QR, SKU, batch atau nombor siri tidak dikenali');
+}
+
 /**
  * Stock scan page: scanning an item QR takes one unit from the scanning
  * employee's branch stock and books it straight onto the job currently in
@@ -392,10 +422,11 @@ export async function scanStockOut(
 
   const token = normaliseScanToken(input.qrToken);
   if (!token) throw validationFailed([{ path: 'qrToken', message: 'Token QR kosong' }]);
-  const item = await prisma.inventoryItem.findFirst({
-    where: { OR: [{ qrToken: token }, { sku: token }] },
-  });
-  if (!item) throw notFound('QR stok tidak dikenali');
+
+  // Match by QR token, SKU, batch number or series number. Batch/series may
+  // repeat across items, so an ambiguous code is refused instead of guessing.
+  const match = await matchInventoryByCode(token);
+  const item = match.item;
 
   const jobInclude = {
     vehicle: { select: { plateNumber: true, model: true } },
@@ -423,11 +454,19 @@ export async function scanStockOut(
     }
   }
 
+  const label =
+    match.matchedBy === 'batch'
+      ? `batch ${token}`
+      : match.matchedBy === 'series'
+        ? `siri ${token}`
+        : match.matchedBy === 'sku'
+          ? `SKU ${token}`
+          : 'QR';
   const movement = await applyStockMovement(user, item, branch, {
     branchCode: branch.code as 'MELAKA_UTAMA' | 'SUNGAI_UDANG',
     delta: -1,
     reason: 'USE',
-    note: `Scan QR → job ${job.vehicle.plateNumber}`,
+    note: `Scan ${label} → job ${job.vehicle.plateNumber}`,
     jobId: job.id,
   });
   const level = await prisma.stockLevel.findFirst({
@@ -438,6 +477,9 @@ export async function scanStockOut(
     itemName: item.name,
     sku: item.sku,
     batchNo: item.batchNo,
+    seriesNo: item.seriesNo,
+    matchedBy: match.matchedBy,
+    matchedValue: token,
     unit: item.unit,
     quantity: 1,
     remaining: level?.quantity ?? 0,
@@ -522,7 +564,7 @@ export async function scanContext(user: SessionUser, branchCode?: string) {
 export async function jobStockUsage(jobId: string) {
   const rows = await prisma.stockMovement.findMany({
     where: { jobId },
-    include: { item: { select: { name: true, sku: true, unit: true, batchNo: true } } },
+    include: { item: { select: { name: true, sku: true, unit: true, batchNo: true, seriesNo: true } } },
     orderBy: { createdAt: 'desc' },
   });
   return rows.map((row) => ({
@@ -531,6 +573,7 @@ export async function jobStockUsage(jobId: string) {
     name: row.item.name,
     sku: row.item.sku,
     batchNo: row.item.batchNo,
+    seriesNo: row.item.seriesNo,
     quantity: Math.abs(row.delta),
     createdAt: row.createdAt.toISOString(),
     note: row.note,

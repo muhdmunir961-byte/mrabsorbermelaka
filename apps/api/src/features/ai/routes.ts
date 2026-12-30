@@ -5,6 +5,7 @@ import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import {
   aiChat,
+  extractStockFields,
   getAiConfig,
   listAiModels,
   liveContext,
@@ -77,6 +78,25 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       const user = await currentUser(request);
       const input = parseInput(ModelsInput, request.body);
       return listAiModels(user, input);
+    },
+  );
+
+  // Add-stock form: photo of the part/label -> AI fills the fields (batch no. included).
+  app.post(
+    '/stock-scan',
+    { bodyLimit: 4_500_000, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = await currentUser(request);
+      const input = parseInput(
+        z
+          .object({
+            image: z.string().max(4_000_000),
+            hint: z.string().trim().max(200).optional(),
+          })
+          .strict(),
+        request.body,
+      );
+      return extractStockFields(user, input);
     },
   );
 

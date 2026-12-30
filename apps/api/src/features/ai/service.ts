@@ -232,3 +232,141 @@ export async function aiChat(
   if (user.role === 'PRODUCER') return { reply, model: model ?? DEFAULT_MODEL };
   return { reply };
 }
+
+const STOCK_SCAN_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export interface StockScanFields {
+  name: string | null;
+  sku: string | null;
+  unit: string | null;
+  batchNo: string | null;
+  seriesNo: string | null;
+  stockDate: string | null;
+  vehiclePlate: string | null;
+  partPosition: string | null;
+  supplierName: string | null;
+  serviceName: string | null;
+  minLevel: number | null;
+}
+
+function cleanText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/\s+/g, ' ').trim();
+  if (!text || /^(null|none|tiada|n\/a|-)$/i.test(text)) return null;
+  return text.slice(0, max);
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const stripped = text
+    .replace(/```json/gi, '```')
+    .replace(/```/g, '')
+    .trim();
+  const start = stripped.indexOf('{');
+  const end = stripped.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(stripped.slice(start, end + 1));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads a stock label / part photo with the configured AI model (vision) and
+ * returns the fields the add-stock form needs, batch number included.
+ * The model only suggests values; the employee can still edit everything.
+ */
+export async function extractStockFields(
+  _user: SessionUser,
+  input: { image: string; hint?: string },
+): Promise<{ fields: StockScanFields; model?: string }> {
+  if (!STOCK_SCAN_IMAGE.test(input.image)) {
+    throw forbidden('Format gambar tidak sah. Guna JPG, PNG atau WebP.');
+  }
+  const [apiKey, baseUrl, model] = await Promise.all([
+    readSetting('ai.apiKey'),
+    readSetting('ai.baseUrl'),
+    readSetting('ai.model'),
+  ]);
+  if (!apiKey) {
+    throw forbidden(
+      'Kunci API AI belum ditetapkan. Hanya PRODUCER boleh menetapkannya dalam Admin.',
+    );
+  }
+  const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
+  const system =
+    'Anda pembantu inventori bengkel kereta MR Absorber Melaka. Anda membaca gambar label kotak/part/stok dan pulangkan HANYA satu objek JSON sah (tiada teks lain, tiada markdown) dengan kunci: ' +
+    'name (nama produk penuh, jika ada), sku (kod/part number pada label jika ada), unit (set/pcs/pair/unit), ' +
+    'batchNo (NOMBOR BATCH/LOT — paling penting, baca digit/aksara dengan tepat), seriesNo (nombor siri jika ada), ' +
+    'stockDate (YYYY-MM-DD jika tertera, jika tiada null), vehiclePlate (no plat jika ada), ' +
+    'partPosition (FRT/RR/FL/FR/RL atau Other jika tertera), supplierName (jenama/pembekal jika ada), ' +
+    'serviceName (jenis servis jika ada), minLevel (integer 0 jika tiada). ' +
+    'Jika sesuatu medan tiada dalam gambar, letak null. Jangan reka nombor batch.';
+  const userText =
+    'Baca gambar ini dan isi medan stok.' +
+    (input.hint ? ` Petunjuk pekerja: ${input.hint.slice(0, 200)}` : '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45_000);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model ?? DEFAULT_MODEL,
+        temperature: 0.1,
+        max_tokens: 700,
+        messages: [
+          { role: 'system', content: system },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: userText },
+              { type: 'image_url', image_url: { url: input.image } },
+            ],
+          },
+        ],
+      }),
+    });
+  } catch {
+    clearTimeout(timer);
+    throw forbidden('AI tidak dapat dihubungi. Semak sambungan dan tetapan AI.');
+  }
+  clearTimeout(timer);
+  const data = (await res.json().catch(() => null)) as {
+    choices?: { message?: { content?: string } }[];
+    error?: { message?: string };
+  } | null;
+  if (!res.ok) {
+    throw forbidden(
+      data?.error?.message ??
+        `AI provider menolak gambar (${res.status}). Pastikan model AI menyokong gambar.`,
+    );
+  }
+  const content = data?.choices?.[0]?.message?.content ?? '';
+  const parsed = parseJsonObject(content);
+  if (!parsed) {
+    throw forbidden('AI tidak pulangkan data stok yang sah. Cuba ambil gambar lebih jelas.');
+  }
+  const rawDate = cleanText(parsed.stockDate, 20);
+  const stockDate = rawDate && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;
+  const rawMin = Number(parsed.minLevel);
+  const fields: StockScanFields = {
+    name: cleanText(parsed.name, 120),
+    sku: cleanText(parsed.sku, 40),
+    unit: cleanText(parsed.unit, 20),
+    batchNo: cleanText(parsed.batchNo ?? parsed.batch ?? parsed.lot, 60),
+    seriesNo: cleanText(parsed.seriesNo ?? parsed.series, 60),
+    stockDate,
+    vehiclePlate: cleanText(parsed.vehiclePlate ?? parsed.plate, 20),
+    partPosition: cleanText(parsed.partPosition, 20),
+    supplierName: cleanText(parsed.supplierName ?? parsed.supplier ?? parsed.brand, 120),
+    serviceName: cleanText(parsed.serviceName ?? parsed.service, 120),
+    minLevel: Number.isFinite(rawMin) && rawMin >= 0 ? Math.min(100000, Math.round(rawMin)) : null,
+  };
+  return { fields, model: model ?? DEFAULT_MODEL };
+}
