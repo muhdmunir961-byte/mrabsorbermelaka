@@ -571,13 +571,16 @@ export async function scanContext(user: SessionUser, branchCode?: string) {
 }
 
 export async function jobStockUsage(jobId: string) {
+  // Only live stock-outs count as "used on this car": a reversed (wrong-item)
+  // movement stays in the ledger but no longer shows on the job.
   const rows = await prisma.stockMovement.findMany({
-    where: { jobId },
+    where: { jobId, delta: { lt: 0 }, reversedAt: null },
     include: { item: { select: { name: true, sku: true, unit: true, batchNo: true, seriesNo: true } } },
     orderBy: { createdAt: 'desc' },
   });
   return rows.map((row) => ({
     id: row.id,
+    movementId: row.id,
     itemId: row.itemId,
     name: row.item.name,
     sku: row.item.sku,
