@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
+import { AI_ACTIONS, actionsForRole, runAiAction } from './actions.js';
 import {
   aiChat,
   extractStockFields,
@@ -97,6 +98,31 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
         request.body,
       );
       return extractStockFields(user, input);
+    },
+  );
+
+  // Editable actions ABSO can run for the signed-in role.
+  app.get('/actions', async (request) => {
+    const user = await currentUser(request);
+    return { items: actionsForRole(user.role) };
+  });
+
+  app.post(
+    '/act',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = await currentUser(request);
+      const input = parseInput(
+        z
+          .object({
+            action: z.string().trim().min(1).max(60),
+            args: z.record(z.string(), z.unknown()).optional(),
+            confirm: z.string().trim().max(40).optional(),
+          })
+          .strict(),
+        request.body,
+      );
+      return runAiAction(user, input);
     },
   );
 

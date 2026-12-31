@@ -205,6 +205,20 @@ export async function aiChat(
   }
   const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
   const context = await liveContext(user).catch(() => '');
+  const { actionsForRole } = await import('./actions.js');
+  const actions = actionsForRole(user.role);
+  const actionSpec = actions.length
+    ? ' You can perform these actions for this user, each one is shown to them for confirmation before it runs: ' +
+      actions
+        .map(
+          (a) =>
+            `${a.name}(${Object.keys(a.args)
+              .map((k) => `${k}: ${a.args[k]}`)
+              .join(', ')})${a.destructive ? ' [DESTRUCTIVE, needs confirm=' + a.confirmPhrase + ']' : ''} — ${a.description}`,
+        )
+        .join('; ') +
+      '. When the user asks you to change something you have an action for, answer in one short sentence and then add a fenced block exactly like: ```action {"action":"name","args":{...}}``` (include "confirm" inside args for destructive actions). Never claim an action already ran; the app asks the user to confirm.'
+    : ' This user can only read; do not propose actions.';
   const messages = [
     {
       role: 'system',
@@ -212,9 +226,10 @@ export async function aiChat(
         'You are ABSO, the built-in assistant of the MR Absorber Melaka HR and workshop operations system. ' +
         'Answer briefly and accurately in English. Support every role (owner, producer, admin/HR, foreman, staff): ' +
         'explain how to use any page, summarise the live data below, suggest next steps and draft messages or entries. ' +
-        'Never approve leave, payroll, payments or delete data — a human presses the button. ' +
+        'Money modules are hidden; never move money or run payroll. ' +
         'If the user asks in Malay, reply in English unless they explicitly ask for Malay. ' +
-        'Live system data: ' + context,
+        actionSpec +
+        ' Live system data: ' + context,
     },
     ...(input.history ?? []).slice(-10),
     { role: 'user', content: input.message },
