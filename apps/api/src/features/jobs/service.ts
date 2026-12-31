@@ -202,6 +202,25 @@ export async function commissionToday(user: SessionUser, now = new Date()): Prom
   return repo.commissionSince(user.employeeId, startOfDay);
 }
 
+/** Clamps admin-entered values into safe ranges (pure; used by the service + tests). */
+export function normaliseServiceTypePatch(input: {
+  name?: string;
+  defaultMinutes?: number;
+  defaultCommissionSen?: number;
+}) {
+  return {
+    name: input.name === undefined ? undefined : input.name.trim(),
+    defaultMinutes:
+      input.defaultMinutes === undefined
+        ? undefined
+        : Math.max(5, Math.min(600, Math.round(input.defaultMinutes))),
+    defaultCommissionSen:
+      input.defaultCommissionSen === undefined
+        ? undefined
+        : Math.max(0, Math.round(input.defaultCommissionSen)),
+  };
+}
+
 /** Admin: edit a service type's default minutes and commission. */
 export async function updateServiceType(
   user: SessionUser,
@@ -210,7 +229,8 @@ export async function updateServiceType(
 ) {
   const row = await prisma.serviceType.findUnique({ where: { id } });
   if (!row) throw notFound('Service type not found');
-  const name = (input.name ?? row.name).trim();
+  const patch = normaliseServiceTypePatch(input);
+  const name = patch.name ?? row.name;
   if (name.length < 2) throw conflict('Service name is too short');
   const clash = await prisma.serviceType.findFirst({ where: { name, NOT: { id } } });
   if (clash) throw conflict('Another service already uses that name');
@@ -218,11 +238,9 @@ export async function updateServiceType(
     where: { id },
     data: {
       name,
-      ...(input.defaultMinutes !== undefined
-        ? { defaultMinutes: Math.max(5, Math.min(600, Math.round(input.defaultMinutes))) }
-        : {}),
-      ...(input.defaultCommissionSen !== undefined
-        ? { defaultCommissionSen: Math.max(0, Math.round(input.defaultCommissionSen)) }
+      ...(patch.defaultMinutes !== undefined ? { defaultMinutes: patch.defaultMinutes } : {}),
+      ...(patch.defaultCommissionSen !== undefined
+        ? { defaultCommissionSen: patch.defaultCommissionSen }
         : {}),
     },
   });

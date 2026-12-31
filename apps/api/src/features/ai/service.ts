@@ -322,14 +322,14 @@ export interface StockScanFields {
   minLevel: number | null;
 }
 
-function cleanText(value: unknown, max: number): string | null {
+export function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
   const text = value.replace(/\s+/g, ' ').trim();
   if (!text || /^(null|none|tiada|n\/a|-)$/i.test(text)) return null;
   return text.slice(0, max);
 }
 
-function parseJsonObject(text: string): Record<string, unknown> | null {
+export function parseJsonObject(text: string): Record<string, unknown> | null {
   const stripped = text
     .replace(/```json/gi, '```')
     .replace(/```/g, '')
@@ -444,6 +444,46 @@ export async function extractStockFields(
   return { fields, model: model ?? DEFAULT_MODEL };
 }
 
+/** Extracts the JSON array (or single object) of stock items from a model reply. */
+export function parseStockItems(content: string): Record<string, unknown>[] {
+  let list: Record<string, unknown>[] = [];
+  const arrStart = content.indexOf('[');
+  const arrEnd = content.lastIndexOf(']');
+  if (arrStart >= 0 && arrEnd > arrStart) {
+    try {
+      const parsed = JSON.parse(content.slice(arrStart, arrEnd + 1));
+      if (Array.isArray(parsed)) list = parsed.filter((x) => x && typeof x === 'object');
+    } catch {
+      list = [];
+    }
+  }
+  if (!list.length) {
+    const single = parseJsonObject(content);
+    if (single) list = [single];
+  }
+  return list;
+}
+
+/** Normalises one raw stock item (batch no., date, min level, ...) for the add-stock form. */
+export function toStockFields(raw: Record<string, unknown>): StockScanFields {
+  const rawDate = cleanText(raw.stockDate, 20);
+  const stockDate = rawDate && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;
+  const rawMin = Number(raw.minLevel);
+  return {
+    name: cleanText(raw.name, 120),
+    sku: cleanText(raw.sku, 40),
+    unit: cleanText(raw.unit, 20),
+    batchNo: cleanText(raw.batchNo ?? raw.batch ?? raw.lot, 60),
+    seriesNo: cleanText(raw.seriesNo ?? raw.series, 60),
+    stockDate,
+    vehiclePlate: cleanText(raw.vehiclePlate ?? raw.plate, 20),
+    partPosition: cleanText(raw.partPosition, 20),
+    supplierName: cleanText(raw.supplierName ?? raw.supplier ?? raw.brand, 120),
+    serviceName: cleanText(raw.serviceName ?? raw.service, 120),
+    minLevel: Number.isFinite(rawMin) && rawMin >= 0 ? Math.min(100000, Math.round(rawMin)) : null,
+  };
+}
+
 /**
  * Batch stock scan: several part/label photos at once (or one photo of several
  * items). The vision model returns one JSON array so the add-stock form can
@@ -516,41 +556,9 @@ export async function extractStockFieldsBatch(
     );
   }
   const content = data?.choices?.[0]?.message?.content ?? '';
-  const toFields = (raw: Record<string, unknown>): StockScanFields => {
-    const rawDate = cleanText(raw.stockDate, 20);
-    const stockDate = rawDate && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;
-    const rawMin = Number(raw.minLevel);
-    return {
-      name: cleanText(raw.name, 120),
-      sku: cleanText(raw.sku, 40),
-      unit: cleanText(raw.unit, 20),
-      batchNo: cleanText(raw.batchNo ?? raw.batch ?? raw.lot, 60),
-      seriesNo: cleanText(raw.seriesNo ?? raw.series, 60),
-      stockDate,
-      vehiclePlate: cleanText(raw.vehiclePlate ?? raw.plate, 20),
-      partPosition: cleanText(raw.partPosition, 20),
-      supplierName: cleanText(raw.supplierName ?? raw.supplier ?? raw.brand, 120),
-      serviceName: cleanText(raw.serviceName ?? raw.service, 120),
-      minLevel: Number.isFinite(rawMin) && rawMin >= 0 ? Math.min(100000, Math.round(rawMin)) : null,
-    };
-  };
-  let list: Record<string, unknown>[] = [];
-  const arrStart = content.indexOf('[');
-  const arrEnd = content.lastIndexOf(']');
-  if (arrStart >= 0 && arrEnd > arrStart) {
-    try {
-      const parsed = JSON.parse(content.slice(arrStart, arrEnd + 1));
-      if (Array.isArray(parsed)) list = parsed.filter((x) => x && typeof x === 'object');
-    } catch {
-      list = [];
-    }
-  }
-  if (!list.length) {
-    const single = parseJsonObject(content);
-    if (single) list = [single];
-  }
+  const list = parseStockItems(content);
   if (!list.length) throw forbidden('The AI did not return valid stock data. Try clearer photos.');
-  return { items: list.slice(0, 40).map(toFields), model: model ?? DEFAULT_MODEL };
+  return { items: list.slice(0, 40).map(toStockFields), model: model ?? DEFAULT_MODEL };
 }
 
 const FACE_VERIFY_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
