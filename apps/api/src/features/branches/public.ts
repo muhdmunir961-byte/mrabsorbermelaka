@@ -10,6 +10,7 @@ import { env } from '../../env.js';
 import { matchCounterFace } from '../face/service.js';
 import { notifyEmployees } from '../notifications/service.js';
 import { sendTelegramText } from '../telegram/service.js';
+import { analyseReview } from '../ai/service.js';
 
 const BranchCodeParams = z.object({ code: z.string().min(2).max(40) }).strict();
 
@@ -168,6 +169,25 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
           photoData: input.photoData ?? null,
         },
       });
+      const analysis = await analyseReview({
+        stars: input.stars,
+        comment: input.feedback ?? null,
+        branchName: branch.name,
+      }).catch(() => null);
+      if (analysis) {
+        await prisma.branchReview
+          .update({
+            where: { id: review.id },
+            data: {
+              sentiment: analysis.sentiment,
+              aiTags: analysis.tags.join(',') || null,
+              aiSummary: analysis.summary || null,
+              aiReply: analysis.reply || null,
+              analysedAt: new Date(),
+            },
+          })
+          .catch(() => null);
+      }
       await recordAudit({
         actor: null,
         action: 'BRANCH_REVIEW',
@@ -447,6 +467,26 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
           source: 'COUNTER',
         },
       });
+      const analysis = await analyseReview({
+        stars: input.stars,
+        comment: input.feedback ?? null,
+        branchName: branch.name,
+        mechanicName,
+      }).catch(() => null);
+      if (analysis) {
+        await prisma.branchReview
+          .update({
+            where: { id: review.id },
+            data: {
+              sentiment: analysis.sentiment,
+              aiTags: analysis.tags.join(',') || null,
+              aiSummary: analysis.summary || null,
+              aiReply: analysis.reply || null,
+              analysedAt: new Date(),
+            },
+          })
+          .catch(() => null);
+      }
       await recordAudit({
         actor: null,
         action: 'COUNTER_REVIEW',

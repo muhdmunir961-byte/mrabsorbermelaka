@@ -5,6 +5,8 @@ import { RatingFollowUpInput, RatingSubmitInput, RatingTokenInput } from '@mr/sh
 import { ADMIN_ROLES, OPERATIONS_ROLES, currentUser, requireRole } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import {
+  analyseBranchReview,
+  analysePendingReviews,
   getPublicToken,
   issueRatingToken,
   listBranchReviews,
@@ -68,6 +70,19 @@ export const ratingRoutes: FastifyPluginAsync = async (app) => {
   app.get('/branch-reviews', async (request) => {
     await requireRole(request, OPERATIONS_ROLES);
     return { items: await listBranchReviews() };
+  });
+
+  // AI reads a review: sentiment, tags, one-line summary and a reply draft.
+  app.post('/branch-reviews/:ratingId/analyse', async (request) => {
+    await requireRole(request, OPERATIONS_ROLES);
+    const { ratingId } = parseInput(RatingIdParams, request.params);
+    return analyseBranchReview(ratingId);
+  });
+
+  // Backfill: analyse every review that the AI has not read yet.
+  app.post('/branch-reviews/analyse-pending', async (request) => {
+    await requireRole(request, OPERATIONS_ROLES);
+    return analysePendingReviews();
   });
 
   app.patch('/:ratingId/follow-up', async (request) => {

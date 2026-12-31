@@ -476,6 +476,11 @@ model CustomerRating {
   branchId         String?
   contactedAt      DateTime?
   followUpNote     String?
+  sentiment        String?
+  aiTags           String?
+  aiSummary        String?
+  aiReply          String?
+  analysedAt       DateTime?
   createdAt        DateTime  @default(now())
 
   job   Job         @relation(fields: [jobId], references: [id], onDelete: Cascade)
@@ -538,6 +543,12 @@ model BranchReview {
   plateNumber   String?
   ipHash        String?
   source        String   @default("PUBLIC")
+  /// AI analysis: POSITIVE / NEUTRAL / NEGATIVE, comma separated tags, one-line summary and a suggested reply.
+  sentiment     String?
+  aiTags        String?
+  aiSummary     String?
+  aiReply       String?
+  analysedAt    DateTime?
   createdAt     DateTime @default(now())
 
   branch   Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)

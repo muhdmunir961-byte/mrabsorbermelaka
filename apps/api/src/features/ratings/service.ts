@@ -5,6 +5,7 @@ import { prisma } from '../../db.js';
 import { conflict, notFound } from '../../errors.js';
 import { recordAudit } from '../audit/service.js';
 import { notifyEmployees } from '../notifications/service.js';
+import { analyseReview } from '../ai/service.js';
 
 const TOKEN_TTL_DAYS = 7;
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -228,6 +229,26 @@ export async function submitRating(rawToken: string, input: RatingSubmitInput) {
     });
   });
 
+  // AI reads the review: sentiment, topic tags, one-line summary and a reply draft.
+  const analysis = await analyseReview({
+    stars: input.overallScore,
+    comment: input.comment ?? null,
+  }).catch(() => null);
+  if (analysis) {
+    await prisma.customerRating
+      .update({
+        where: { id: created.id },
+        data: {
+          sentiment: analysis.sentiment,
+          aiTags: analysis.tags.join(',') || null,
+          aiSummary: analysis.summary || null,
+          aiReply: analysis.reply || null,
+          analysedAt: new Date(),
+        },
+      })
+      .catch(() => null);
+  }
+
   await recordAudit({
     actor: null,
     action: 'RATING_SUBMITTED',
@@ -281,6 +302,13 @@ export async function listBranchReviews() {
     photoData: row.photoData,
     mechanicId: row.mechanicId,
     mechanicName: row.mechanicName,
+    source: row.source,
+    plateNumber: row.plateNumber,
+    sentiment: row.sentiment,
+    aiTags: row.aiTags,
+    aiSummary: row.aiSummary,
+    aiReply: row.aiReply,
+    analysedAt: row.analysedAt ? row.analysedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
   }));
 }
@@ -322,6 +350,11 @@ export async function listRatings() {
     phone: row.phone,
     contactedAt: row.contactedAt ? row.contactedAt.toISOString() : null,
     followUpNote: row.followUpNote,
+    sentiment: row.sentiment,
+    aiTags: row.aiTags,
+    aiSummary: row.aiSummary,
+    aiReply: row.aiReply,
+    analysedAt: row.analysedAt ? row.analysedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
   }));
 }
@@ -348,4 +381,70 @@ export async function markRatingFollowUp(
     contactedAt: updated.contactedAt ? updated.contactedAt.toISOString() : null,
     followUpNote: updated.followUpNote,
   };
+}
+
+/** Runs the AI analysis on one branch review and stores the result. */
+export async function analyseBranchReview(reviewId: string) {
+  const row = await prisma.branchReview.findUnique({
+    where: { id: reviewId },
+    include: { branch: { select: { name: true } } },
+  });
+  if (!row) throw notFound('Review not found');
+  const analysis = await analyseReview({
+    stars: row.stars,
+    comment: row.feedback,
+    branchName: row.branch.name,
+    mechanicName: row.mechanicName,
+  });
+  if (!analysis) throw conflict('AI is not configured or did not answer');
+  const updated = await prisma.branchReview.update({
+    where: { id: reviewId },
+    data: {
+      sentiment: analysis.sentiment,
+      aiTags: analysis.tags.join(',') || null,
+      aiSummary: analysis.summary || null,
+      aiReply: analysis.reply || null,
+      analysedAt: new Date(),
+    },
+  });
+  return {
+    id: updated.id,
+    sentiment: updated.sentiment,
+    aiTags: updated.aiTags,
+    aiSummary: updated.aiSummary,
+    aiReply: updated.aiReply,
+    analysedAt: updated.analysedAt ? updated.analysedAt.toISOString() : null,
+  };
+}
+
+/** Analyses every branch review that has not been read by the AI yet. */
+export async function analysePendingReviews(limit = 20) {
+  const rows = await prisma.branchReview.findMany({
+    where: { analysedAt: null },
+    orderBy: { createdAt: 'desc' },
+    take: limit,
+    include: { branch: { select: { name: true } } },
+  });
+  let done = 0;
+  for (const row of rows) {
+    const analysis = await analyseReview({
+      stars: row.stars,
+      comment: row.feedback,
+      branchName: row.branch.name,
+      mechanicName: row.mechanicName,
+    });
+    if (!analysis) break;
+    await prisma.branchReview.update({
+      where: { id: row.id },
+      data: {
+        sentiment: analysis.sentiment,
+        aiTags: analysis.tags.join(',') || null,
+        aiSummary: analysis.summary || null,
+        aiReply: analysis.reply || null,
+        analysedAt: new Date(),
+      },
+    });
+    done += 1;
+  }
+  return { analysed: done, pending: rows.length - done };
 }

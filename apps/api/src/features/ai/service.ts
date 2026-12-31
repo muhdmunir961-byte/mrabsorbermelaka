@@ -465,3 +465,87 @@ export async function verifyFaceWithAi(
     clearTimeout(timer);
   }
 }
+
+export interface ReviewAnalysis {
+  sentiment: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
+  tags: string[];
+  summary: string;
+  reply: string;
+}
+
+/**
+ * Reads a customer review (stars + comment) with the configured AI model and
+ * returns sentiment, topic tags, a one-line summary and a ready-to-send reply.
+ * Never throws: when AI is unavailable the review simply stays unanalysed.
+ */
+export async function analyseReview(input: {
+  stars: number;
+  comment?: string | null;
+  branchName?: string | null;
+  mechanicName?: string | null;
+}): Promise<ReviewAnalysis | null> {
+  const [apiKey, baseUrl, model] = await Promise.all([
+    readSetting('ai.apiKey'),
+    readSetting('ai.baseUrl'),
+    readSetting('ai.model'),
+  ]);
+  if (!apiKey) return null;
+  const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model ?? DEFAULT_MODEL,
+        temperature: 0.2,
+        max_tokens: 350,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You analyse customer reviews for a car workshop (MR Absorber Melaka). ' +
+              'Return ONLY one JSON object, no markdown: {"sentiment":"POSITIVE|NEUTRAL|NEGATIVE","tags":["..."],"summary":"one short English line","reply":"short polite English reply to the customer"}. ' +
+              'tags: up to 4 short English topic words chosen from: service, mechanic, price, waiting-time, cleanliness, communication, quality, staff, parking. ' +
+              'sentiment must reflect both the star score and the words. ' +
+              'If the review is in Malay or Chinese, still answer in English. Never invent facts not in the review.',
+          },
+          {
+            role: 'user',
+            content:
+              `Stars: ${input.stars}/5` +
+              (input.branchName ? `\nBranch: ${input.branchName}` : '') +
+              (input.mechanicName ? `\nMechanic: ${input.mechanicName}` : '') +
+              `\nComment: ${(input.comment ?? '').trim() || '(no comment)'}`,
+          },
+        ],
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      choices?: { message?: { content?: string } }[];
+    } | null;
+    const parsed = parseJsonObject(data?.choices?.[0]?.message?.content ?? '');
+    if (!parsed) return null;
+    const rawSent = String(parsed.sentiment ?? '').toUpperCase();
+    const sentiment: ReviewAnalysis['sentiment'] =
+      rawSent === 'POSITIVE' || rawSent === 'NEGATIVE' ? rawSent : 'NEUTRAL';
+    const tags = Array.isArray(parsed.tags)
+      ? parsed.tags
+          .map((t) => cleanText(t, 24))
+          .filter((t): t is string => Boolean(t))
+          .slice(0, 4)
+      : [];
+    return {
+      sentiment,
+      tags,
+      summary: cleanText(parsed.summary, 160) ?? '',
+      reply: cleanText(parsed.reply, 400) ?? '',
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
