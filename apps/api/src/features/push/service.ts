@@ -167,7 +167,12 @@ export async function sendPushToEmployees(
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           data,
-          { TTL: 3600, urgency: 'normal' },
+          {
+            TTL: 3600,
+            // Alert urgency so iOS (APNs) shows the banner and plays the
+            // notification sound instead of holding it as a background push.
+            urgency: 'high',
+          },
         );
         sent += 1;
         await prisma.pushSubscription
