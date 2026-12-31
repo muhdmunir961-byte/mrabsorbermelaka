@@ -506,3 +506,54 @@ export async function updateEmployeeAdmin(
   });
   return updated;
 }
+
+export interface EmployeeImportRow {
+  fullName?: string;
+  email?: string | null;
+  phone?: string;
+  role?: 'STAFF' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER';
+  branchCode?: 'MELAKA_UTAMA' | 'SUNGAI_UDANG';
+}
+
+/**
+ * Bulk employee import for admin (CSV/Excel or API). Uses the same rules as a
+ * single create (role limits, unique phone/email), one row at a time, and
+ * reports which rows were created or skipped with the reason.
+ */
+export async function importEmployees(actor: SessionUser, rows: EmployeeImportRow[]) {
+  if (!ADMIN_ROLES.includes(actor.role)) throw forbidden();
+  if (rows.length > 500) throw validationFailed([{ path: 'rows', message: 'Import at most 500 rows at a time' }]);
+  const results: Array<{ row: number; name: string; ok: boolean; action: string; error?: string; id?: string }> = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const name = (row.fullName ?? '').trim();
+    try {
+      if (name.length < 3) throw new Error('Full name is required');
+      const created = await createEmployee(actor, {
+        fullName: name,
+        email: row.email?.trim() ? row.email.trim().toLowerCase() : null,
+        phone: row.phone?.trim() || undefined,
+        role: row.role ?? 'STAFF',
+        branchCode: row.branchCode ?? 'MELAKA_UTAMA',
+      });
+      results.push({ row: i + 1, name, ok: true, action: 'created', id: created.id });
+    } catch (error) {
+      results.push({
+        row: i + 1,
+        name,
+        ok: false,
+        action: 'skipped',
+        error: error instanceof Error ? error.message : 'Row failed',
+      });
+    }
+  }
+  const created = results.filter((r) => r.ok).length;
+  const failed = results.filter((r) => !r.ok).length;
+  await recordAudit({
+    actor,
+    action: 'EMPLOYEES_IMPORTED',
+    entityType: 'Employee',
+    metadata: { total: rows.length, created, failed },
+  });
+  return { total: rows.length, created, failed, results };
+}

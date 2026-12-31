@@ -216,6 +216,8 @@ model AttendanceRecord {
   coverMode         String?
   overtimeMinutes   Int       @default(0)
   faceImageEnc      String?
+  /// Encrypted selfie captured at clock-out (proof for insurance / PERKESO claims).
+  clockOutFaceImageEnc String?
   deviceId          String?
   /// Full GPS fix at clock-in (the point the geofence was measured from).
   clockInLat        Float?

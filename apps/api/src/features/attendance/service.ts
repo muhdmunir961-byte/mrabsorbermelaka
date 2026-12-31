@@ -363,6 +363,7 @@ export async function clockOut(user: SessionUser, input: ClockInInput, now = new
     clockOutAiVerdict: ai ? 'ACCEPTED' : null,
     clockOutAiConfidence: ai ? ai.confidence : null,
     clockOutAiReason: ai ? ai.reason : null,
+    clockOutFaceImageEnc: input.method === 'FACE' && input.faceImage ? encryptField(input.faceImage) : null,
   });
   await recordAudit({
     actor: user,
@@ -577,4 +578,131 @@ export async function attendanceRecords(
     clockOutAiConfidence: row.clockOutAiConfidence,
     clockOutAiReason: row.clockOutAiReason,
   }));
+}
+
+/**
+ * Proof pack for one attendance record: the decrypted clock-in / clock-out
+ * selfies plus the GPS, AI and timing facts. Used by the accident report for
+ * insurance and PERKESO claims. Managers see anyone; staff only themselves.
+ */
+export async function attendanceProof(user: SessionUser, recordId: string) {
+  const row = await prisma.attendanceRecord.findUnique({
+    where: { id: recordId },
+    include: {
+      employee: {
+        select: {
+          id: true,
+          fullName: true,
+          role: true,
+          branch: { select: { code: true, name: true } },
+        },
+      },
+    },
+  });
+  if (!row) throw notFound('Attendance record not found');
+  const manager =
+    user.role === 'FOREMAN' ||
+    user.role === 'ADMIN_HR' ||
+    user.role === 'OWNER' ||
+    user.role === 'PRODUCER';
+  if (!manager && row.employeeId !== user.employeeId) {
+    throw forbidden('You can only view your own attendance proof');
+  }
+  const safeDecrypt = (value: string | null): string | null => {
+    if (!value) return null;
+    try {
+      return decryptField(value);
+    } catch {
+      return null;
+    }
+  };
+  const branch =
+    row.branchId
+      ? await prisma.branch.findUnique({ where: { id: row.branchId } })
+      : null;
+  return {
+    id: row.id,
+    employeeId: row.employeeId,
+    employeeName: row.employee.fullName,
+    employeeRole: row.employee.role,
+    homeBranch: row.employee.branch,
+    branchCode: branch?.code ?? row.employee.branch.code,
+    branchName: branch?.name ?? row.employee.branch.name,
+    workDate: row.workDate.toISOString().slice(0, 10),
+    state: row.state,
+    method: row.method,
+    clockInAt: row.clockInAt ? row.clockInAt.toISOString() : null,
+    clockOutAt: row.clockOutAt ? row.clockOutAt.toISOString() : null,
+    lateMinutes: row.lateMinutes,
+    overtimeMinutes: row.overtimeMinutes,
+    workedMinutes: row.workedMinutes,
+    coverMode: row.coverMode,
+    geofenceDistanceM: row.geofenceDistanceM,
+    clockOutDistanceM: row.clockOutDistanceM,
+    clockInLat: row.clockInLat,
+    clockInLon: row.clockInLon,
+    clockInAccuracyM: row.clockInAccuracyM,
+    clockOutLat: row.clockOutLat,
+    clockOutLon: row.clockOutLon,
+    clockOutAccuracyM: row.clockOutAccuracyM,
+    aiVerdict: row.aiVerdict,
+    aiConfidence: row.aiConfidence,
+    aiReason: row.aiReason,
+    clockOutAiVerdict: row.clockOutAiVerdict,
+    clockOutAiConfidence: row.clockOutAiConfidence,
+    clockOutAiReason: row.clockOutAiReason,
+    clockInPhoto: safeDecrypt(row.faceImageEnc),
+    clockOutPhoto: safeDecrypt(row.clockOutFaceImageEnc),
+  };
+}
+
+/**
+ * Everything the accident report needs in one payload: the attendance proof
+ * (selfies, GPS, AI verdict, timing) plus company and insurance details from
+ * settings, so the report can be printed for PERKESO / the insurer without
+ * another round trip.
+ */
+export async function attendanceAccidentReport(user: SessionUser, recordId: string) {
+  const proof = await attendanceProof(user, recordId);
+  const rows = await prisma.appSetting.findMany({
+    where: {
+      key: {
+        in: [
+          'company.name',
+          'company.address',
+          'company.phone',
+          'company.email',
+          'company.registrationNo',
+          'company.employerNo',
+          'company.perkesoSocsoNo',
+          'company.insuranceName',
+          'company.insurancePolicyNo',
+          'company.insurancePhone',
+        ],
+      },
+    },
+  });
+  const settings: Record<string, string> = {};
+  for (const row of rows) settings[row.key] = row.value;
+  const employee = await prisma.employee.findUnique({
+    where: { id: proof.employeeId },
+    select: { phone: true, joinedOn: true, role: true },
+  });
+  return {
+    ...proof,
+    employeePhone: employee?.phone ?? null,
+    employeeJoinedOn: employee?.joinedOn.toISOString().slice(0, 10) ?? null,
+    company: {
+      name: settings['company.name'] ?? 'MR. Absorber Melaka',
+      address: settings['company.address'] ?? '',
+      phone: settings['company.phone'] ?? '',
+      email: settings['company.email'] ?? '',
+      registrationNo: settings['company.registrationNo'] ?? '',
+      employerNo: settings['company.employerNo'] ?? '',
+      perkesoSocsoNo: settings['company.perkesoSocsoNo'] ?? '',
+      insuranceName: settings['company.insuranceName'] ?? '',
+      insurancePolicyNo: settings['company.insurancePolicyNo'] ?? '',
+      insurancePhone: settings['company.insurancePhone'] ?? '',
+    },
+  };
 }

@@ -11,6 +11,8 @@ import { z } from 'zod';
 import { parseInput } from '../../validate.js';
 import {
   attendanceRecords,
+  attendanceProof,
+  attendanceAccidentReport,
   clearEmployeeDevice,
   clockIn,
   clockOut,
@@ -107,6 +109,20 @@ export const attendanceRoutes: FastifyPluginAsync = async (app) => {
   app.get('/context', async (request) => {
     const user = await currentUser(request);
     return myClockContext(user);
+  });
+
+  const RecordIdParams = z.object({ recordId: z.uuid() }).strict();
+
+  app.get('/records/:recordId/proof', async (request) => {
+    const user = await currentUser(request);
+    const { recordId } = parseInput(RecordIdParams, request.params);
+    return attendanceProof(user, recordId);
+  });
+
+  app.get('/records/:recordId/accident-report', async (request) => {
+    const user = await currentUser(request);
+    const { recordId } = parseInput(RecordIdParams, request.params);
+    return attendanceAccidentReport(user, recordId);
   });
 
   app.get('/records', async (request) => {

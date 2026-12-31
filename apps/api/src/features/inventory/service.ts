@@ -799,3 +799,132 @@ export async function deleteInventoryItem(user: SessionUser, itemId: string) {
   });
   return { ok: true, id: itemId, archived: false };
 }
+
+export interface StockImportRow {
+  sku?: string;
+  name?: string;
+  unit?: string;
+  minLevel?: number;
+  costSen?: number;
+  location?: string;
+  details?: string;
+  batchNo?: string;
+  seriesNo?: string;
+  stockDate?: string;
+  supplierName?: string;
+  serviceName?: string;
+  vehiclePlate?: string;
+  partPosition?: string;
+  opening?: Record<string, number>;
+  imageData?: string | null;
+}
+
+/**
+ * Bulk stock import for admin (CSV/Excel or API). Each row is validated and
+ * applied on its own, so one bad row never blocks the rest. Existing SKUs are
+ * updated (name, cost, location, photo, opening quantities are added as a
+ * RECEIVE movement); new SKUs are created. Returns a per-row result list.
+ */
+export async function importInventoryItems(
+  user: SessionUser,
+  rows: StockImportRow[],
+) {
+  assertManager(user);
+  if (rows.length > 500) throw validationFailed([{ path: 'rows', message: 'Import at most 500 rows at a time' }]);
+  const branches = await prisma.branch.findMany({ select: { id: true, code: true } });
+  const results: Array<{ row: number; sku: string; ok: boolean; action: string; error?: string }> = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const sku = (row.sku ?? '').trim();
+    try {
+      if (sku.length < 2) throw new Error('SKU is required (min 2 characters)');
+      if (!row.name || row.name.trim().length < 2) throw new Error('Name is required');
+      const existing = await prisma.inventoryItem.findUnique({ where: { sku } });
+      if (existing) {
+        await prisma.inventoryItem.update({
+          where: { id: existing.id },
+          data: {
+            name: row.name.trim(),
+            ...(row.unit ? { unit: row.unit.trim() } : {}),
+            ...(row.minLevel !== undefined ? { minLevel: Math.max(0, Math.round(row.minLevel)) } : {}),
+            ...(row.costSen !== undefined ? { costSen: Math.max(0, Math.round(row.costSen)) } : {}),
+            ...(row.location !== undefined ? { location: row.location.trim() || null } : {}),
+            ...(row.details !== undefined ? { details: row.details.trim() || null } : {}),
+            ...(row.batchNo !== undefined ? { batchNo: row.batchNo.trim() || null } : {}),
+            ...(row.seriesNo !== undefined ? { seriesNo: row.seriesNo.trim() || null } : {}),
+            ...(row.stockDate !== undefined ? { stockDate: row.stockDate.trim() || null } : {}),
+            ...(row.supplierName !== undefined ? { supplierName: row.supplierName.trim() || null } : {}),
+            ...(row.serviceName !== undefined ? { serviceName: row.serviceName.trim() || null } : {}),
+            ...(row.vehiclePlate !== undefined ? { vehiclePlate: row.vehiclePlate.trim() || null } : {}),
+            ...(row.partPosition !== undefined ? { partPosition: row.partPosition.trim() || null } : {}),
+            ...(row.imageData ? { imageData: row.imageData } : {}),
+          },
+        });
+        // Opening quantities on an existing SKU are added as a RECEIVE movement
+        // so the stock history stays truthful.
+        if (row.opening) {
+          for (const [code, qty] of Object.entries(row.opening)) {
+            const branch = branches.find((b) => b.code === code);
+            const n = Math.round(qty ?? 0);
+            if (!branch || !n) continue;
+            await prisma.stockLevel.upsert({
+              where: { itemId_branchId: { itemId: existing.id, branchId: branch.id } },
+              update: { quantity: { increment: n } },
+              create: { itemId: existing.id, branchId: branch.id, quantity: n },
+            });
+            await prisma.stockMovement.create({
+              data: {
+                itemId: existing.id,
+                branchId: branch.id,
+                delta: n,
+                reason: 'RECEIVE',
+                note: 'Import',
+                actorId: user.employeeId,
+              },
+            });
+          }
+        }
+        results.push({ row: i + 1, sku, ok: true, action: 'updated' });
+      } else {
+        await createInventoryItem(user, {
+          sku,
+          name: row.name.trim(),
+          unit: row.unit?.trim() || 'set',
+          minLevel: Math.max(0, Math.round(row.minLevel ?? 0)),
+          opening: row.opening,
+          imageData: row.imageData ?? undefined,
+          batchNo: row.batchNo?.trim() || undefined,
+          seriesNo: row.seriesNo?.trim() || undefined,
+          stockDate: row.stockDate?.trim() || undefined,
+          priceSen: 0,
+          vehiclePlate: row.vehiclePlate?.trim() || undefined,
+          partPosition: row.partPosition?.trim() || undefined,
+          supplierName: row.supplierName?.trim() || undefined,
+          serviceName: row.serviceName?.trim() || undefined,
+          costSen: row.costSen !== undefined ? Math.max(0, Math.round(row.costSen)) : undefined,
+          location: row.location?.trim() || undefined,
+          details: row.details?.trim() || undefined,
+        });
+        results.push({ row: i + 1, sku, ok: true, action: 'created' });
+      }
+    } catch (error) {
+      results.push({
+        row: i + 1,
+        sku,
+        ok: false,
+        action: 'skipped',
+        error: error instanceof Error ? error.message : 'Row failed',
+      });
+    }
+  }
+  const created = results.filter((r) => r.ok && r.action === 'created').length;
+  const updated = results.filter((r) => r.ok && r.action === 'updated').length;
+  const failed = results.filter((r) => !r.ok).length;
+  await recordAudit({
+    actor: user,
+    action: 'INVENTORY_IMPORTED',
+    entityType: 'InventoryItem',
+    metadata: { total: rows.length, created, updated, failed },
+  });
+  return { total: rows.length, created, updated, failed, results };
+}

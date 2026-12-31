@@ -6,6 +6,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import {
+  BranchCode,
   EmployeeCreateInput,
   EmployeeDirectoryQuery,
   EmployeeProfileUpdate,
@@ -18,6 +19,7 @@ import { parseInput } from '../../validate.js';
 import {
   changeEmploymentStatus,
   createEmployee,
+  importEmployees,
   getProfile,
   listDirectory,
   renameEmployee,
@@ -44,6 +46,26 @@ export const employeeRoutes: FastifyPluginAsync = async (app) => {
       email: input.email ? input.email.toLowerCase() : null,
     });
     return reply.code(201).send(created);
+  });
+
+  const EmployeeImportRow = z
+    .object({
+      fullName: z.string().max(120).optional(),
+      email: z.string().max(160).optional().nullable(),
+      phone: z.string().max(30).optional(),
+      role: z.enum(['STAFF', 'ADMIN_HR', 'OWNER', 'PRODUCER']).optional(),
+      branchCode: BranchCode.optional(),
+    })
+    .strict();
+  const EmployeeImportInput = z
+    .object({ rows: z.array(EmployeeImportRow).min(1).max(500) })
+    .strict();
+
+  app.post('/import', async (request, reply) => {
+    const actor = await requireRole(request, ADMIN_ROLES);
+    const input = parseInput(EmployeeImportInput, request.body);
+    const result = await importEmployees(actor, input.rows);
+    return reply.code(200).send(result);
   });
 
   app.get('/:employeeId', async (request) => {

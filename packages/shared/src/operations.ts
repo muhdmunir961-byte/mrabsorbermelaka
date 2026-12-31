@@ -154,7 +154,8 @@ export type RatingFollowUpInput = z.infer<typeof RatingFollowUpInput>;
 
 export const SettingInput = z
   .object({
-    value: z.string().max(4000),
+    // Company details can be long (address, insurance notes); keep a sane cap.
+    value: z.string().max(20000),
   })
   .strict();
 export type SettingInput = z.infer<typeof SettingInput>;

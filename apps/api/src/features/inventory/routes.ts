@@ -24,12 +24,42 @@ import {
   scanStockOut,
   updateInventoryItem,
   deleteInventoryItem,
+  importInventoryItems,
 } from './service.js';
 
 const ItemIdParams = z.object({ itemId: z.uuid() }).strict();
 const OrderIdParams = z.object({ orderId: z.uuid() }).strict();
 
 export const inventoryRoutes: FastifyPluginAsync = async (app) => {
+  const ImportRow = z
+    .object({
+      sku: z.string().max(40).optional(),
+      name: z.string().max(120).optional(),
+      unit: z.string().max(20).optional(),
+      minLevel: z.coerce.number().optional(),
+      costSen: z.coerce.number().optional(),
+      location: z.string().max(60).optional(),
+      details: z.string().max(600).optional(),
+      batchNo: z.string().max(60).optional(),
+      seriesNo: z.string().max(60).optional(),
+      stockDate: z.string().max(20).optional(),
+      supplierName: z.string().max(120).optional(),
+      serviceName: z.string().max(120).optional(),
+      vehiclePlate: z.string().max(20).optional(),
+      partPosition: z.string().max(20).optional(),
+      opening: z.record(z.string(), z.number()).optional(),
+      imageData: z.string().max(1_500_000).nullable().optional(),
+    })
+    .strict();
+  const ImportInput = z.object({ rows: z.array(ImportRow).min(1).max(500) }).strict();
+
+  app.post('/import', { bodyLimit: 12 * 1024 * 1024 }, async (request, reply) => {
+    const user = await requireRole(request, OPERATIONS_ROLES);
+    const input = parseInput(ImportInput, request.body);
+    const result = await importInventoryItems(user, input.rows);
+    return reply.code(200).send(result);
+  });
+
   app.get('/', async (request) => {
     await currentUser(request);
     return listInventory();

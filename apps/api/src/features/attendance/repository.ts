@@ -132,6 +132,7 @@ export const attendanceRepository = {
       clockOutAiVerdict?: string | null;
       clockOutAiConfidence?: number | null;
       clockOutAiReason?: string | null;
+      clockOutFaceImageEnc?: string | null;
     } = {},
   ) {
     return prisma.attendanceRecord.update({
