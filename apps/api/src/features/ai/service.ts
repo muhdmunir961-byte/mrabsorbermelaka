@@ -1,5 +1,6 @@
 import type { SessionUser } from '../../auth/session.js';
 import { forbidden } from '../../errors.js';
+import { decryptField } from '../../crypto/field.js';
 import { readSetting, setSetting } from '../settings/service.js';
 import { recordAudit } from '../audit/service.js';
 import { prisma } from '../../db.js';
@@ -73,6 +74,50 @@ export async function resetAiConfig(user: SessionUser): Promise<AiConfigView> {
     entityId: 'ai',
   });
   return getAiConfig(user);
+}
+
+
+/** Who may view the AI provider settings: Producer alone. */
+function assertCanViewAi(user: SessionUser) {
+  if (user.role !== 'PRODUCER') {
+    throw forbidden('Only a PRODUCER can view the AI configuration');
+  }
+}
+
+/** AI config itself is Producer-only; everything else in Admin is open to owner + admin. */
+export const AI_ADMIN_ROLES: readonly string[] = ['PRODUCER'];
+
+export async function getAiSettingsFor(user: SessionUser): Promise<AiConfigView> {
+  assertCanViewAi(user);
+  return getAiConfig(user);
+}
+
+/** Masked list of integration keys for the Admin screen (PRODUCER only). */
+export async function listIntegrationsFor(user: SessionUser): Promise<Record<string, string>> {
+  assertCanViewAi(user);
+  const rows = await prisma.appSetting.findMany({
+    where: {
+      OR: [
+        { key: { startsWith: 'telegram.' } },
+        { key: { startsWith: 'payments.' } },
+        { key: { startsWith: 'whatsapp.' } },
+        { key: { startsWith: 'push.' } },
+      ],
+    },
+  });
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.key === 'push.publicKey') {
+      out[row.key] = row.value;
+      continue;
+    }
+    try {
+      out[row.key] = `••••••••${decryptField(row.value).slice(-4)}`;
+    } catch {
+      out[row.key] = '••••';
+    }
+  }
+  return out;
 }
 
 export interface AiModelsInput {

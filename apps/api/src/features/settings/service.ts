@@ -32,10 +32,23 @@ export function isSecretKey(key: string): boolean {
   );
 }
 
-/** Only PRODUCER may read or write secret/AI settings. */
+/**
+ * AI credentials and the AI provider stay PRODUCER-only. Every other setting
+ * (company, stock, qr, telegram, push, integrations) is editable by the admin
+ * roles ADMIN_HR / OWNER / PRODUCER.
+ */
+export function isAiOnlyKey(key: string): boolean {
+  return /^ai\./i.test(key) || /^ai$/i.test(key);
+}
+
 function assertSecretAccess(user: SessionUser, key: string) {
-  if (isSecretKey(key) && user.role !== 'PRODUCER') {
-    throw forbidden('Only a PRODUCER can manage API keys / AI settings');
+  if (isAiOnlyKey(key) && user.role !== 'PRODUCER') {
+    throw forbidden('Only a PRODUCER can manage the AI settings');
+  }
+  // Other secret/integration keys (telegram, payment, whatsapp, smtp, push) are
+  // editable by the admin roles too, still encrypted at rest and masked on read.
+  if (isSecretKey(key) && !OWNER_ROLES.includes(user.role)) {
+    throw forbidden('Only an admin, owner or producer can manage API keys');
   }
 }
 
@@ -50,7 +63,10 @@ export async function listSettings(user: SessionUser) {
   for (const row of rows) {
     const secret = isSecretKey(row.key);
     if (secret) {
-      if (user.role !== 'PRODUCER') continue;
+      // AI secrets stay PRODUCER-only; other secrets are masked for admins so
+      // they can see a key is stored and replace it without reading it.
+      if (isAiOnlyKey(row.key) && user.role !== 'PRODUCER') continue;
+      if (user.role !== 'PRODUCER' && !OWNER_ROLES.includes(user.role)) continue;
       try {
         out[row.key] = mask(decryptField(row.value));
       } catch {
@@ -73,7 +89,7 @@ export async function listSettings(user: SessionUser) {
 
 export async function setSetting(user: SessionUser, key: string, value: string) {
   assertSecretAccess(user, key);
-  if (!isSecretKey(key) && !MANAGER_ROLES.includes(user.role)) {
+  if (!OWNER_ROLES.includes(user.role) && !MANAGER_ROLES.includes(user.role)) {
     throw forbidden('No access to settings');
   }
   const stored = isSecretKey(key) ? encryptField(value) : value;
@@ -120,7 +136,7 @@ export async function setSetting(user: SessionUser, key: string, value: string) 
 
 export async function deleteSetting(user: SessionUser, key: string) {
   assertSecretAccess(user, key);
-  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('No access to settings');
+  if (!OWNER_ROLES.includes(user.role)) throw forbidden('No access to settings');
   await prisma.appSetting.deleteMany({ where: { key } });
   if (key.toLowerCase() === 'ai.apikey') {
     await prisma.appSetting.deleteMany({ where: { key: 'ai.configured' } });

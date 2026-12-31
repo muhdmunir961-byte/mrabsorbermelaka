@@ -70,9 +70,10 @@ export async function getPublicKey(): Promise<{ publicKey: string }> {
   return { publicKey };
 }
 
-/** Rotates the VAPID key pair (PRODUCER only); old subscriptions stop working. */
+/** Rotates the VAPID key pair (admin roles); old subscriptions stop working. */
 export async function rotateVapid(user: SessionUser): Promise<{ publicKey: string }> {
-  if (user.role !== 'PRODUCER') throw forbidden('Only a PRODUCER can regenerate the push keys');
+  if (!['ADMIN_HR', 'OWNER', 'PRODUCER'].includes(user.role))
+    throw forbidden('Only an admin, owner or producer can regenerate the push keys');
   const keys = webpush.generateVAPIDKeys();
   await setSetting(user, 'push.publicKey', keys.publicKey);
   await setSetting(user, 'push.privateKey', keys.privateKey);
