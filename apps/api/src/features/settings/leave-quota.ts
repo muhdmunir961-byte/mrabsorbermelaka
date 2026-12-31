@@ -36,5 +36,10 @@ export async function leaveEntitlementFor(days: number, year = new Date().getFul
       create: { employeeId: emp.id, year, entitlementDays: quota },
     });
   }
+  // Future-year rows already seeded (e.g. next year's balance) follow too.
+  await prisma.leaveBalance.updateMany({
+    where: { year: { gte: year } },
+    data: { entitlementDays: quota },
+  });
   return { quota, employees: employees.length, year };
 }
