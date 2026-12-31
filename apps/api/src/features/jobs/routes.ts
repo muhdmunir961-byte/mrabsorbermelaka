@@ -13,7 +13,7 @@ import {
   JobTransitionInput,
   JobUpdateInput,
 } from '@mr/shared';
-import { currentUser, branchScope } from '../../auth/guard.js';
+import { ADMIN_ROLES, currentUser, branchScope, requireRole } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import {
   assignJob,
@@ -24,6 +24,7 @@ import {
   listJobs,
   listServiceTypes,
   transitionJob,
+  updateServiceType,
   updateJob,
 } from './service.js';
 
@@ -64,6 +65,22 @@ export const jobRoutes: FastifyPluginAsync = async (app) => {
   app.get('/services', async (request) => {
     await currentUser(request);
     return { items: await listServiceTypes() };
+  });
+
+  const ServiceTypeParams = z.object({ serviceTypeId: z.uuid() }).strict();
+  const ServiceTypePatch = z
+    .object({
+      name: z.string().trim().min(2).max(120).optional(),
+      defaultMinutes: z.int().min(5).max(600).optional(),
+      defaultCommissionSen: z.int().min(0).max(10_000_000).optional(),
+    })
+    .strict();
+
+  app.patch('/services/:serviceTypeId', async (request) => {
+    const user = await requireRole(request, ADMIN_ROLES);
+    const { serviceTypeId } = parseInput(ServiceTypeParams, request.params);
+    const input = parseInput(ServiceTypePatch, request.body);
+    return updateServiceType(user, serviceTypeId, input);
   });
 
   app.get('/customers', async (request) => {

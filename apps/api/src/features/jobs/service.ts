@@ -202,6 +202,45 @@ export async function commissionToday(user: SessionUser, now = new Date()): Prom
   return repo.commissionSince(user.employeeId, startOfDay);
 }
 
+/** Admin: edit a service type's default minutes and commission. */
+export async function updateServiceType(
+  user: SessionUser,
+  id: string,
+  input: { name?: string; defaultMinutes?: number; defaultCommissionSen?: number },
+) {
+  const row = await prisma.serviceType.findUnique({ where: { id } });
+  if (!row) throw notFound('Service type not found');
+  const name = (input.name ?? row.name).trim();
+  if (name.length < 2) throw conflict('Service name is too short');
+  const clash = await prisma.serviceType.findFirst({ where: { name, NOT: { id } } });
+  if (clash) throw conflict('Another service already uses that name');
+  const updated = await prisma.serviceType.update({
+    where: { id },
+    data: {
+      name,
+      ...(input.defaultMinutes !== undefined
+        ? { defaultMinutes: Math.max(5, Math.min(600, Math.round(input.defaultMinutes))) }
+        : {}),
+      ...(input.defaultCommissionSen !== undefined
+        ? { defaultCommissionSen: Math.max(0, Math.round(input.defaultCommissionSen)) }
+        : {}),
+    },
+  });
+  await recordAudit({
+    actor: user,
+    action: 'SERVICE_TYPE_UPDATED',
+    entityType: 'ServiceType',
+    entityId: id,
+    metadata: { name, minutes: updated.defaultMinutes, commissionSen: updated.defaultCommissionSen },
+  });
+  return {
+    id: updated.id,
+    name: updated.name,
+    defaultMinutes: updated.defaultMinutes,
+    defaultCommissionSen: updated.defaultCommissionSen,
+  };
+}
+
 export async function listServiceTypes() {
   const rows = await prisma.serviceType.findMany({ orderBy: { name: 'asc' } });
   return rows.map((row) => ({
