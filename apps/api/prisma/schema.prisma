@@ -227,6 +227,13 @@ model AttendanceRecord {
   clockOutAccuracyM Int?
   clockOutDistanceM Int?
   workedMinutes     Int?
+  /// AI face analysis verdict recorded at clock-in and at clock-out.
+  aiVerdict          String?
+  aiConfidence       Int?
+  aiReason           String?
+  clockOutAiVerdict  String?
+  clockOutAiConfidence Int?
+  clockOutAiReason   String?
   createdAt         DateTime  @default(now())
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)

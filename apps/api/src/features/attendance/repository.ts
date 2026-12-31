@@ -105,6 +105,9 @@ export const attendanceRepository = {
     clockInLat?: number | null;
     clockInLon?: number | null;
     clockInAccuracyM?: number | null;
+    aiVerdict?: string | null;
+    aiConfidence?: number | null;
+    aiReason?: string | null;
   }) {
     return prisma.attendanceRecord.create({ data });
   },
@@ -126,6 +129,9 @@ export const attendanceRepository = {
       clockOutAccuracyM?: number | null;
       clockOutDistanceM?: number | null;
       workedMinutes?: number | null;
+      clockOutAiVerdict?: string | null;
+      clockOutAiConfidence?: number | null;
+      clockOutAiReason?: string | null;
     } = {},
   ) {
     return prisma.attendanceRecord.update({

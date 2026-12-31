@@ -49,24 +49,52 @@ export const OVAL_RULES = {
 export interface OvalCheck {
   ok: boolean;
   message: string;
+  /** What the person has to do next, so the live camera can coach them. */
+  direction: FaceDirection;
+  /** Two or three words for the big on-camera prompt. */
+  hint: string;
   centerOffsetX: number | null;
   centerOffsetY: number | null;
+  /** Signed offset of the face centre (-0.5 .. 0.5) for drawing the overlay. */
+  offsetX: number | null;
+  offsetY: number | null;
   sizeRatio: number | null;
 }
 
-/** Face present and the whole box comfortably inside the oval guide. */
+export type FaceDirection =
+  | 'NO_FACE'
+  | 'MOVE_CLOSER'
+  | 'MOVE_BACK'
+  | 'MOVE_LEFT'
+  | 'MOVE_RIGHT'
+  | 'MOVE_UP'
+  | 'MOVE_DOWN'
+  | 'HOLD_STILL';
+
+/**
+ * The camera feed is mirrored (selfie view), so a face that sits to the left in
+ * the picture is on the person's left. The capture is not mirrored, so the
+ * offset signs below are the raw image coordinates and the client flips the
+ * arrow, never the words.
+ */
 export function checkOval(described: FaceDescribeResult): OvalCheck {
   if (!described.faceFound || !described.box) {
     return {
       ok: false,
-      message: 'No face detected. Keep your face inside the oval with good lighting.',
+      message: 'No face detected. Put your head inside the circle.',
+      direction: 'NO_FACE',
+      hint: 'Put your head inside the circle',
       centerOffsetX: null,
       centerOffsetY: null,
+      offsetX: null,
+      offsetY: null,
       sizeRatio: null,
     };
   }
   const offX = described.centerOffsetX ?? 1;
   const offY = described.centerOffsetY ?? 1;
+  const signedX = described.offsetX ?? 0;
+  const signedY = described.offsetY ?? 0;
   const size = described.sizeRatio ?? 0;
   const iw = described.imageWidth || 1;
   const ih = described.imageHeight || 1;
@@ -81,39 +109,68 @@ export function checkOval(described: FaceDescribeResult): OvalCheck {
       right <= 1 - OVAL_RULES.marginX &&
       top >= OVAL_RULES.marginY &&
       bottom <= 1 - OVAL_RULES.marginY);
+  const base = { centerOffsetX: offX, centerOffsetY: offY, offsetX: signedX, offsetY: signedY, sizeRatio: size };
   if (size < OVAL_RULES.minSize) {
     return {
       ok: false,
-      message: 'Face is too small. Move a little closer and fill the oval.',
-      centerOffsetX: offX,
-      centerOffsetY: offY,
-      sizeRatio: size,
+      message: 'Face is too small. Move closer and fill the circle.',
+      direction: 'MOVE_CLOSER',
+      hint: 'Move closer',
+      ...base,
     };
   }
   if (size > OVAL_RULES.maxSize) {
     return {
       ok: false,
       message: 'Face is too close. Hold the phone a little further away.',
-      centerOffsetX: offX,
-      centerOffsetY: offY,
-      sizeRatio: size,
+      direction: 'MOVE_BACK',
+      hint: 'Move back a little',
+      ...base,
     };
   }
   if (offX > OVAL_RULES.maxCenterOffsetX || offY > OVAL_RULES.maxCenterOffsetY || !inside) {
+    // Point at the axis that is furthest out; both words when both are off.
+    const horizontal = Math.abs(signedX) > Math.abs(signedY);
+    const direction: FaceDirection = horizontal
+      ? signedX < 0
+        ? 'MOVE_LEFT'
+        : 'MOVE_RIGHT'
+      : signedY < 0
+        ? 'MOVE_DOWN'
+        : 'MOVE_UP';
+    const hint =
+      direction === 'MOVE_LEFT'
+        ? 'Move slightly left'
+        : direction === 'MOVE_RIGHT'
+          ? 'Move slightly right'
+          : direction === 'MOVE_UP'
+            ? 'Move slightly up'
+            : 'Move slightly down';
+    const extra = horizontal
+      ? Math.abs(signedY) > OVAL_RULES.maxCenterOffsetY
+        ? signedY < 0
+          ? ' and down'
+          : ' and up'
+        : ''
+      : Math.abs(signedX) > OVAL_RULES.maxCenterOffsetX
+        ? signedX < 0
+          ? ' and left'
+          : ' and right'
+        : '';
     return {
       ok: false,
-      message: 'Keep your face centred inside the oval and try again.',
-      centerOffsetX: offX,
-      centerOffsetY: offY,
-      sizeRatio: size,
+      message: `Face is not centred. ${hint}${extra} to sit inside the circle.`,
+      direction,
+      hint: `${hint}${extra}`,
+      ...base,
     };
   }
   return {
     ok: true,
-    message: 'Face is inside the oval.',
-    centerOffsetX: offX,
-    centerOffsetY: offY,
-    sizeRatio: size,
+    message: 'Face is inside the circle.',
+    direction: 'HOLD_STILL',
+    hint: 'Hold still',
+    ...base,
   };
 }
 
@@ -141,8 +198,12 @@ export interface FaceCheckResult {
   faceFound: boolean;
   centered: boolean;
   message: string;
+  direction: FaceDirection;
+  hint: string;
   centerOffsetX: number | null;
   centerOffsetY: number | null;
+  offsetX: number | null;
+  offsetY: number | null;
   sizeRatio: number | null;
 }
 
@@ -155,9 +216,13 @@ export async function checkFace(_user: SessionUser, input: CheckInput): Promise<
     return {
       faceFound: false,
       centered: false,
-      message: 'No face detected. Keep your face inside the oval with good lighting.',
+      message: 'No face detected. Put your head inside the circle.',
+      direction: 'NO_FACE',
+      hint: 'Put your head inside the circle',
       centerOffsetX: null,
       centerOffsetY: null,
+      offsetX: null,
+      offsetY: null,
       sizeRatio: null,
     };
   }
@@ -166,8 +231,12 @@ export async function checkFace(_user: SessionUser, input: CheckInput): Promise<
     faceFound: true,
     centered: oval.ok,
     message: oval.message,
+    direction: oval.direction,
+    hint: oval.hint,
     centerOffsetX: oval.centerOffsetX,
     centerOffsetY: oval.centerOffsetY,
+    offsetX: oval.offsetX,
+    offsetY: oval.offsetY,
     sizeRatio: oval.sizeRatio,
   };
 }

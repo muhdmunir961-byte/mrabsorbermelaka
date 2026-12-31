@@ -142,12 +142,17 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
       'Outside the workshop geofence',
     );
   }
-  const deviceId = await authorizeClock(user, employee, input);
-  return openAttendance(user, employee, input, now, targetBranch, distance, deviceId);
+  const { deviceId, ai } = await authorizeClock(user, employee, input);
+  return openAttendance(user, employee, input, now, targetBranch, distance, deviceId, ai);
 }
 
-async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, input: ClockInInput) {
+async function authorizeClock(
+  user: SessionUser,
+  employee: EmployeeWithBranch,
+  input: ClockInInput,
+): Promise<{ deviceId: string; ai: { confidence: number; reason: string; same: boolean | null } | null }> {
   let credentialId: string | null = null;
+  let aiVerdict: { confidence: number; reason: string; same: boolean | null } | null = null;
   if (input.passkeyResponse) {
     const verified = await verifyBiometricForClockIn(user, input.passkeyResponse);
     if (!verified.credentialId) throw unauthenticated('Invalid passkey');
@@ -228,6 +233,7 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
         'Face not accepted by AI check',
       );
     }
+    aiVerdict = { confidence: ai.confidence, reason: ai.reason, same: matched && ai.same ? true : ai.same };
     if (!matched && ai.same && ai.confidence >= 70) matched = true;
     if (!matched) {
       throw unauthenticated('Face did not match. Try again or enrol your face again.');
@@ -248,10 +254,10 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
       });
       throw forbidden('Passkey does not match the existing binding. Ask HR to reset your device.');
     }
-    return deviceId;
+    return { deviceId, ai: aiVerdict };
   }
   // Face scan identified the employee; no passkey credential is bound to it.
-  return `face:${employee.id}`;
+  return { deviceId: `face:${employee.id}`, ai: aiVerdict };
 }
 
 async function openAttendance(
@@ -262,6 +268,7 @@ async function openAttendance(
   targetBranch: BranchRow,
   distance: number,
   deviceId: string,
+  ai: { confidence: number; reason: string; same: boolean | null } | null,
 ) {
   const workDate = workDateFor(now);
   const isOtherBranch = targetBranch.id !== employee.branchId;
@@ -284,6 +291,9 @@ async function openAttendance(
     clockInLat: input.latitude,
     clockInLon: input.longitude,
     clockInAccuracyM: Math.round(input.accuracy ?? 0),
+    aiVerdict: ai ? 'ACCEPTED' : null,
+    aiConfidence: ai ? ai.confidence : null,
+    aiReason: ai ? ai.reason : null,
   });
   await recordAudit({
     actor: user,
@@ -300,6 +310,9 @@ async function openAttendance(
       lat: input.latitude,
       lon: input.longitude,
       accuracyM: Math.round(input.accuracy ?? 0),
+      aiVerdict: ai ? 'ACCEPTED' : null,
+      aiConfidence: ai ? ai.confidence : null,
+      aiSame: ai ? ai.same : null,
     },
   });
 
@@ -315,7 +328,7 @@ async function openAttendance(
     faceImageData: input.method === 'FACE' ? (input.faceImage ?? null) : null,
   }).catch(() => null);
 
-  return { ...record, deviceId: null };
+  return { ...record, deviceId: null, aiCheck: ai };
 }
 
 export async function clockOut(user: SessionUser, input: ClockInInput, now = new Date()) {
@@ -324,7 +337,7 @@ export async function clockOut(user: SessionUser, input: ClockInInput, now = new
   if (!open?.clockInAt) throw notFound('There is no open attendance record for today');
   const employee = await repo.findEmployee(user.employeeId);
   if (!employee) throw notFound('Your employee record could not be found');
-  await authorizeClock(user, employee, input);
+  const { ai } = await authorizeClock(user, employee, input);
   const branch = open.branchId
     ? await prisma.branch.findUnique({ where: { id: open.branchId } })
     : null;
@@ -342,6 +355,9 @@ export async function clockOut(user: SessionUser, input: ClockInInput, now = new
     clockOutAccuracyM: Math.round(input.accuracy ?? 0),
     clockOutDistanceM: outDistance,
     workedMinutes,
+    clockOutAiVerdict: ai ? 'ACCEPTED' : null,
+    clockOutAiConfidence: ai ? ai.confidence : null,
+    clockOutAiReason: ai ? ai.reason : null,
   });
   await recordAudit({
     actor: user,
@@ -355,9 +371,11 @@ export async function clockOut(user: SessionUser, input: ClockInInput, now = new
       lat: input.latitude,
       lon: input.longitude,
       accuracyM: Math.round(input.accuracy ?? 0),
+      aiVerdict: ai ? 'ACCEPTED' : null,
+      aiConfidence: ai ? ai.confidence : null,
     },
   });
-  return { ...record, deviceId: null };
+  return { ...record, deviceId: null, aiCheck: ai };
 }
 
 export async function myAvatar(user: SessionUser) {
@@ -411,6 +429,9 @@ export async function myRecordToday(user: SessionUser, now = new Date()) {
     workedMinutes: record.workedMinutes,
     overtimeMinutes: record.overtimeMinutes,
     coverMode: record.coverMode,
+    aiConfidence: record.aiConfidence,
+    aiReason: record.aiReason,
+    clockOutAiConfidence: record.clockOutAiConfidence,
     branchCode: branch?.code ?? null,
     branchName: branch?.name ?? null,
   };
@@ -544,5 +565,11 @@ export async function attendanceRecords(
     lateMinutes: row.lateMinutes,
     overtimeMinutes: row.overtimeMinutes,
     coverMode: row.coverMode,
+    aiVerdict: row.aiVerdict,
+    aiConfidence: row.aiConfidence,
+    aiReason: row.aiReason,
+    clockOutAiVerdict: row.clockOutAiVerdict,
+    clockOutAiConfidence: row.clockOutAiConfidence,
+    clockOutAiReason: row.clockOutAiReason,
   }));
 }

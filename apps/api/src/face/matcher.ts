@@ -251,6 +251,9 @@ export interface FaceDescribeResult {
   /** 0 = dead centre, 1 = at the edge. Null when no face. */
   centerOffsetX: number | null;
   centerOffsetY: number | null;
+  /** Signed offset of the face centre from the frame centre (-0.5 .. 0.5). */
+  offsetX: number | null;
+  offsetY: number | null;
   /** Face box height relative to the image height. */
   sizeRatio: number | null;
 }
@@ -282,6 +285,8 @@ export async function describeFace(dataUrl: string): Promise<FaceDescribeResult>
       imageHeight: outcome.imageHeight ?? 0,
       centerOffsetX: null,
       centerOffsetY: null,
+      offsetX: null,
+      offsetY: null,
       sizeRatio: null,
     };
   }
@@ -297,6 +302,8 @@ export async function describeFace(dataUrl: string): Promise<FaceDescribeResult>
     imageHeight: ih,
     centerOffsetX: Math.abs(cx - 0.5),
     centerOffsetY: Math.abs(cy - 0.5),
+    offsetX: cx - 0.5,
+    offsetY: cy - 0.5,
     sizeRatio: outcome.box.height / ih,
   };
 }
@@ -329,6 +336,8 @@ export async function detectFaceBox(dataUrl: string): Promise<FaceDescribeResult
       imageHeight: outcome.imageHeight ?? 0,
       centerOffsetX: null,
       centerOffsetY: null,
+      offsetX: null,
+      offsetY: null,
       sizeRatio: null,
     };
   }
@@ -344,6 +353,8 @@ export async function detectFaceBox(dataUrl: string): Promise<FaceDescribeResult
     imageHeight: ih,
     centerOffsetX: Math.abs(cx - 0.5),
     centerOffsetY: Math.abs(cy - 0.5),
+    offsetX: cx - 0.5,
+    offsetY: cy - 0.5,
     sizeRatio: outcome.box.height / ih,
   };
 }
