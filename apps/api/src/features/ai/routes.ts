@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
-import { AI_ACTIONS, actionsForRole, runAiAction } from './actions.js';
+import { actionsForRole, runAiAction } from './actions.js';
 import {
   aiChat,
   extractStockFields,
