@@ -200,25 +200,35 @@ async function authorizeClock(user: SessionUser, employee: EmployeeWithBranch, i
       const result = await matchEnrollment(stored, image, undefined);
       matched = result.faceFound && result.match;
     }
-    if (!matched) {
-      // AI identifier: when the local descriptor is nearby but outside the
-      // threshold, the vision model compares the enrolled reference photo with
-      // the live capture and decides whether it is the same person.
-      const reference = decryptField(enrollment.referenceEnc);
-      const ai = await verifyFaceWithAi(reference, image).catch(() => null);
-      if (ai && ai.isFace && ai.same && ai.confidence >= 70) matched = true;
-      if (!matched && ai && ai.isFace === false && ai.confidence >= 70) {
-        throw validationFailed(
-          [
-            {
-              path: 'faceImage',
-              message: `Face check failed${ai.reason ? `: ${ai.reason}` : ''}. Look straight at the camera in good light.`,
-            },
-          ],
-          'Face not accepted by AI check',
-        );
-      }
+    // Mandatory AI analysis: every clock-in face capture is read by the vision
+    // model. It must return a verdict (no verdict = no clock-in) and it can
+    // also act as the identifier when the local descriptor is just outside the
+    // threshold.
+    const reference = decryptField(enrollment.referenceEnc);
+    const ai = await verifyFaceWithAi(reference, image).catch(() => null);
+    if (!ai) {
+      throw validationFailed(
+        [
+          {
+            path: 'faceImage',
+            message: 'AI face analysis did not answer. Check the connection and scan again.',
+          },
+        ],
+        'AI face analysis required',
+      );
     }
+    if (ai.isFace === false) {
+      throw validationFailed(
+        [
+          {
+            path: 'faceImage',
+            message: `Face not accepted${ai.reason ? `: ${ai.reason}` : ''}. Hold the phone steady, keep the whole face in frame in good light.`,
+          },
+        ],
+        'Face not accepted by AI check',
+      );
+    }
+    if (!matched && ai.same && ai.confidence >= 70) matched = true;
     if (!matched) {
       throw unauthenticated('Face did not match. Try again or enrol your face again.');
     }

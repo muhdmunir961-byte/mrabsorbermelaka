@@ -431,7 +431,8 @@ export async function verifyFaceWithAi(
             content:
               'You are a face-identity checker for an HR attendance system. The first image is the enrolled reference photo of the employee; the second is the live capture taken just now. ' +
               'Return ONLY one JSON object, no markdown: {"same":true|false,"isFace":true|false,"confidence":0-100,"reason":"short English reason"}. ' +
-              'isFace is true only when the second image shows exactly one clear human face. ' +
+              'isFace is true only when the second image shows exactly one clear, uncropped human face, eyes open, well lit, not blurred. ' +
+              'A cut-off face (chin/forehead/cheeks outside the frame), a blurred image or a photo of a screen means isFace=false. ' +
               'same is true only when both images show the same person (compare facial structure, not lighting, glasses or angle). ' +
               'Be strict: different person, a photo of a screen, or an unreadable face means same=false.',
           },
