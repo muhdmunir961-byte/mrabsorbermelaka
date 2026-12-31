@@ -79,6 +79,12 @@ export const InventoryItemInput = z
     partPosition: z.string().trim().max(20).optional(),
     supplierName: z.string().trim().max(120).optional(),
     serviceName: z.string().trim().max(120).optional(),
+    /** Purchase cost per unit in sen (for stock value). */
+    costSen: Sen.optional(),
+    /** Shelf / bin location label. */
+    location: z.string().trim().max(60).optional(),
+    /** Free-form extra part details (dimensions, material, OEM number...). */
+    details: z.string().trim().max(600).optional(),
   })
   .strict();
 export type InventoryItemInput = z.infer<typeof InventoryItemInput>;
@@ -200,6 +206,9 @@ export const InventoryItemUpdateInput = z
     partPosition: z.string().trim().max(20).nullable().optional(),
     supplierName: z.string().trim().max(120).nullable().optional(),
     serviceName: z.string().trim().max(120).nullable().optional(),
+    costSen: Sen.optional(),
+    location: z.string().trim().max(60).nullable().optional(),
+    details: z.string().trim().max(600).nullable().optional(),
   })
   .strict();
 export type InventoryItemUpdateInput = z.infer<typeof InventoryItemUpdateInput>;

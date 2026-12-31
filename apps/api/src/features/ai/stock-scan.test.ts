@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseJsonObject, parseStockItems, toStockFields } from './service.js';
+import { parseJsonObject, parseStockItems, toStockFields, toSen } from './service.js';
 
 describe('AI stock scan parsing', () => {
   it('parses a JSON array of items from the reply', () => {
@@ -55,5 +55,25 @@ describe('AI stock scan parsing', () => {
     const f = toStockFields({ name: 'Part', batchNo: 'tiada', supplierName: 'N/A' });
     assert.equal(f.batchNo, null);
     assert.equal(f.supplierName, null);
+  });
+
+  it('reads cost, location and details from the label', () => {
+    const f = toStockFields({
+      name: 'Absorber',
+      costPrice: 'RM 12.50',
+      location: 'Rack B2',
+      details: 'OEM 54303-S04, front left',
+    });
+    assert.equal(f.costSen, 1250);
+    assert.equal(f.location, 'Rack B2');
+    assert.equal(f.details, 'OEM 54303-S04, front left');
+  });
+
+  it('converts money to sen: RM decimals and integer sen', () => {
+    assert.equal(toSen('12.50'), 1250);
+    assert.equal(toSen('12,50'), 1250);
+    assert.equal(toSen(12.5), 1250);
+    assert.equal(toSen(1250), 1250);
+    assert.equal(toSen('free'), null);
   });
 });

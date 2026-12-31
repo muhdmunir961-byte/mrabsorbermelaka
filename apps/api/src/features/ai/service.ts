@@ -320,6 +320,10 @@ export interface StockScanFields {
   supplierName: string | null;
   serviceName: string | null;
   minLevel: number | null;
+  /** Purchase cost per unit in sen (read from the price label). */
+  costSen: number | null;
+  location: string | null;
+  details: string | null;
 }
 
 export function cleanText(value: unknown, max: number): string | null {
@@ -376,7 +380,9 @@ export async function extractStockFields(
     'batchNo (NOMBOR BATCH/LOT — paling penting, baca digit/aksara dengan tepat), seriesNo (nombor siri jika ada), ' +
     'stockDate (YYYY-MM-DD jika tertera, jika tiada null), vehiclePlate (no plat jika ada), ' +
     'partPosition (FRT/RR/FL/FR/RL atau Other jika tertera), supplierName (jenama/pembekal jika ada), ' +
-    'serviceName (jenis servis jika ada), minLevel (integer 0 jika tiada). ' +
+    'serviceName (jenis servis jika ada), minLevel (integer 0 jika tiada), '
+    'costPrice (harga belian per unit dalam RM, contoh 12.50 — dari label harga jika ada), location (rak/shelf jika tertera), '
+    'details (butiran tambahan ringkas: OEM no., ukuran, bahan, kereta sesuai — satu baris). ' +
     'Jika sesuatu medan tiada dalam gambar, letak null. Jangan reka nombor batch.';
   const userText =
     'Baca gambar ini dan isi medan stok.' +
@@ -425,22 +431,7 @@ export async function extractStockFields(
   if (!parsed) {
     throw forbidden('The AI did not return valid stock data. Try a clearer photo.');
   }
-  const rawDate = cleanText(parsed.stockDate, 20);
-  const stockDate = rawDate && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;
-  const rawMin = Number(parsed.minLevel);
-  const fields: StockScanFields = {
-    name: cleanText(parsed.name, 120),
-    sku: cleanText(parsed.sku, 40),
-    unit: cleanText(parsed.unit, 20),
-    batchNo: cleanText(parsed.batchNo ?? parsed.batch ?? parsed.lot, 60),
-    seriesNo: cleanText(parsed.seriesNo ?? parsed.series, 60),
-    stockDate,
-    vehiclePlate: cleanText(parsed.vehiclePlate ?? parsed.plate, 20),
-    partPosition: cleanText(parsed.partPosition, 20),
-    supplierName: cleanText(parsed.supplierName ?? parsed.supplier ?? parsed.brand, 120),
-    serviceName: cleanText(parsed.serviceName ?? parsed.service, 120),
-    minLevel: Number.isFinite(rawMin) && rawMin >= 0 ? Math.min(100000, Math.round(rawMin)) : null,
-  };
+  const fields = toStockFields(parsed);
   return { fields, model: model ?? DEFAULT_MODEL };
 }
 
@@ -481,7 +472,25 @@ export function toStockFields(raw: Record<string, unknown>): StockScanFields {
     supplierName: cleanText(raw.supplierName ?? raw.supplier ?? raw.brand, 120),
     serviceName: cleanText(raw.serviceName ?? raw.service, 120),
     minLevel: Number.isFinite(rawMin) && rawMin >= 0 ? Math.min(100000, Math.round(rawMin)) : null,
+    costSen: toSen(raw.costSen ?? raw.costPrice ?? raw.price ?? raw.harga),
+    location: cleanText(raw.location, 60),
+    details: cleanText(raw.details, 600),
   };
+}
+
+/** Money from the model: accepts sen (int) or RM (decimal with . or ,). */
+export function toSen(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    // values below 1000 are treated as RM; larger ints as sen
+    return value >= 1000 ? Math.round(value) : Math.round(value * 100);
+  }
+  const text = cleanText(value, 40);
+  if (!text) return null;
+  const cleaned = text.replace(/[^0-9.,]/g, '').replace(',', '.');
+  if (!cleaned) return null;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return null;
+  return Math.round(num * 100);
 }
 
 /**
@@ -509,7 +518,7 @@ export async function extractStockFieldsBatch(
   const system =
     'Anda pembantu inventori bengkel kereta MR Absorber Melaka. Anda membaca SATU ATAU LEBIH gambar label kotak/part/stok dan pulangkan HANYA satu array JSON sah (tiada teks lain, tiada markdown). ' +
     'Setiap elemen array ialah satu item: ' +
-    '{name, sku, unit, batchNo, seriesNo, stockDate, vehiclePlate, partPosition, supplierName, serviceName, minLevel}. ' +
+    '{name, sku, unit, batchNo, seriesNo, stockDate, vehiclePlate, partPosition, supplierName, serviceName, minLevel, costPrice, location, details}. ' +
     'batchNo ialah NOMBOR BATCH/LOT — baca digit/aksara dengan tepat, jangan reka. ' +
     'Jika satu gambar mengandungi beberapa item, pulangkan setiap satu sebagai elemen berasingan. ' +
     'Jika sesuatu medan tiada, letak null. unit: set/pcs/pair/unit. partPosition: FRT/RR/FL/FR/RL atau Other. minLevel integer 0 jika tiada.';

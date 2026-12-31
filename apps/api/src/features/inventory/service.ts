@@ -60,8 +60,13 @@ export async function listInventory() {
         partPosition: item.partPosition,
         supplierName: item.supplierName,
         serviceName: item.serviceName,
+        costSen: item.costSen,
+        location: item.location,
+        details: item.details,
         totalQuantity: total,
         low: total <= item.minLevel,
+        stockValueSen: total * item.costSen,
+        unitCostSen: item.costSen,
         levels: byBranch,
       };
     }),
@@ -90,6 +95,9 @@ export async function createInventoryItem(user: SessionUser, input: InventoryIte
       partPosition: input.partPosition ?? null,
       supplierName: input.supplierName ?? null,
       serviceName: input.serviceName ?? null,
+      costSen: input.costSen ?? 0,
+      location: input.location ?? null,
+      details: input.details ?? null,
       qrToken: `MRST-${randomBytes(8).toString('hex').toUpperCase()}`,
       levels: {
         create: branches.map((b) => ({

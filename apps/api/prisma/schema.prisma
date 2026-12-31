@@ -417,6 +417,9 @@ model InventoryItem {
   partPosition String?
   supplierName String?
   serviceName  String?
+  costSen      Int      @default(0)
+  location     String?
+  details      String?
   createdAt DateTime @default(now())
 
   levels    StockLevel[]
