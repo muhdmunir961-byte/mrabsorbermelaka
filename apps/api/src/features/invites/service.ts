@@ -7,7 +7,7 @@ import { recordAudit } from '../audit/service.js';
 import { ADMIN_ROLES } from '../../auth/guard.js';
 
 /** Roles a link may offer. OWNER is never self-service — only a PRODUCER can hand it out. */
-const LINK_ROLES = ['STAFF', 'FOREMAN', 'ADMIN_HR'] as const;
+const LINK_ROLES = ['STAFF', 'ADMIN_HR'] as const;
 export type LinkRole = (typeof LINK_ROLES)[number];
 
 export interface InviteLinkView {
@@ -87,7 +87,7 @@ export async function createInviteLink(
   input: { label?: string; roleChoices?: string[]; branchCode?: string; maxUses?: number; days?: number },
 ): Promise<InviteLinkView> {
   if (!ADMIN_ROLES.includes(user.role)) throw forbidden();
-  const choices = (input.roleChoices?.length ? input.roleChoices : ['STAFF', 'FOREMAN'])
+  const choices = (input.roleChoices?.length ? input.roleChoices : ['STAFF', 'ADMIN_HR'])
     .map((r) => r.toUpperCase())
     .filter((r): r is LinkRole => (LINK_ROLES as readonly string[]).includes(r));
   if (choices.length === 0) {
