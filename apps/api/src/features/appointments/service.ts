@@ -142,3 +142,18 @@ export async function updateAppointment(
   });
   return toView(row);
 }
+
+export async function deleteAppointment(user: SessionUser, appointmentId: string) {
+  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Only a manager can delete an appointment');
+  const existing = await prisma.appointment.findUnique({ where: { id: appointmentId } });
+  if (!existing) throw notFound('Appointment not found');
+  await prisma.appointment.delete({ where: { id: appointmentId } });
+  await recordAudit({
+    actor: user,
+    action: 'APPOINTMENT_DELETED',
+    entityType: 'Appointment',
+    entityId: appointmentId,
+    metadata: { plateNumber: existing.plateNumber },
+  });
+  return { ok: true, id: appointmentId };
+}

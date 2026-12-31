@@ -337,3 +337,77 @@ export async function updateJob(
   await recordAudit({ actor: user, action: 'JOB_UPDATED', entityType: 'Job', entityId: jobId });
   return toCard(updated);
 }
+
+export async function createServiceType(
+  user: SessionUser,
+  input: { name: string; defaultMinutes?: number; defaultCommissionSen?: number },
+) {
+  if (!['ADMIN_HR', 'OWNER', 'PRODUCER'].includes(user.role)) {
+    throw forbidden('Only HR, owner or producer can add a service');
+  }
+  const name = input.name.trim();
+  if (name.length < 2) throw conflict('Service name is too short');
+  const clash = await prisma.serviceType.findFirst({ where: { name } });
+  if (clash) throw conflict('Another service already uses that name');
+  const created = await prisma.serviceType.create({
+    data: {
+      name,
+      defaultMinutes: input.defaultMinutes ?? 60,
+      defaultCommissionSen: input.defaultCommissionSen ?? 0,
+    },
+  });
+  await recordAudit({
+    actor: user,
+    action: 'SERVICE_TYPE_CREATED',
+    entityType: 'ServiceType',
+    entityId: created.id,
+    metadata: { name },
+  });
+  return {
+    id: created.id,
+    name: created.name,
+    defaultMinutes: created.defaultMinutes,
+    defaultCommissionSen: created.defaultCommissionSen,
+  };
+}
+
+export async function deleteServiceType(user: SessionUser, id: string) {
+  if (!['ADMIN_HR', 'OWNER', 'PRODUCER'].includes(user.role)) {
+    throw forbidden('Only HR, owner or producer can delete a service');
+  }
+  const row = await prisma.serviceType.findUnique({ where: { id } });
+  if (!row) throw notFound('Service type not found');
+  const used = await prisma.job.count({ where: { serviceTypeId: id } });
+  if (used > 0) throw conflict('This service is used by ' + used + ' job(s); rename it instead');
+  await prisma.serviceType.delete({ where: { id } });
+  await recordAudit({
+    actor: user,
+    action: 'SERVICE_TYPE_DELETED',
+    entityType: 'ServiceType',
+    entityId: id,
+    metadata: { name: row.name },
+  });
+  return { ok: true, id };
+}
+
+export async function deleteJob(user: SessionUser, jobId: string) {
+  if (!['ADMIN_HR', 'OWNER', 'PRODUCER'].includes(user.role)) {
+    throw forbidden('Only HR, owner or producer can delete a job');
+  }
+  const row = await repo.findById(jobId);
+  if (!row) throw notFound('Job not found');
+  const usage = await prisma.stockMovement.count({ where: { jobId, delta: { lt: 0 }, reversedAt: null } });
+  if (usage > 0) throw conflict('Undo or return the stock used on this job before deleting it');
+  const rating = await prisma.customerRating.findFirst({ where: { jobId } });
+  if (rating) throw conflict('This job already has a customer rating; keep it for records');
+  await prisma.ratingToken.deleteMany({ where: { jobId } });
+  await prisma.job.delete({ where: { id: jobId } });
+  await recordAudit({
+    actor: user,
+    action: 'JOB_DELETED',
+    entityType: 'Job',
+    entityId: jobId,
+    metadata: { plateNumber: row.vehicle.plateNumber, serviceTypeId: row.serviceTypeId },
+  });
+  return { ok: true, id: jobId };
+}

@@ -23,6 +23,7 @@ import {
   scanContext,
   scanStockOut,
   updateInventoryItem,
+  deleteInventoryItem,
 } from './service.js';
 
 const ItemIdParams = z.object({ itemId: z.uuid() }).strict();
@@ -45,6 +46,12 @@ export const inventoryRoutes: FastifyPluginAsync = async (app) => {
     const { itemId } = parseInput(ItemIdParams, request.params);
     const input = parseInput(InventoryItemUpdateInput, request.body);
     return updateInventoryItem(user, itemId, input);
+  });
+
+  app.delete('/items/:itemId', async (request) => {
+    const user = await requireRole(request, OPERATIONS_ROLES);
+    const { itemId } = parseInput(ItemIdParams, request.params);
+    return deleteInventoryItem(user, itemId);
   });
 
   app.post('/items/:itemId/movements', async (request, reply) => {

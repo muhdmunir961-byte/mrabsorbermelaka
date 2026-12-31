@@ -26,6 +26,9 @@ import {
   transitionJob,
   updateServiceType,
   updateJob,
+  createServiceType,
+  deleteServiceType,
+  deleteJob,
 } from './service.js';
 
 const JobIdParams = z.object({ jobId: z.uuid() }).strict();
@@ -83,6 +86,26 @@ export const jobRoutes: FastifyPluginAsync = async (app) => {
     return updateServiceType(user, serviceTypeId, input);
   });
 
+  const ServiceTypeCreate = z
+    .object({
+      name: z.string().trim().min(2).max(120),
+      defaultMinutes: z.int().min(5).max(600).optional(),
+      defaultCommissionSen: z.int().min(0).max(10_000_000).optional(),
+    })
+    .strict();
+
+  app.post('/services', async (request, reply) => {
+    const user = await requireRole(request, ADMIN_ROLES);
+    const input = parseInput(ServiceTypeCreate, request.body);
+    return reply.code(201).send(await createServiceType(user, input));
+  });
+
+  app.delete('/services/:serviceTypeId', async (request) => {
+    const user = await requireRole(request, ADMIN_ROLES);
+    const { serviceTypeId } = parseInput(ServiceTypeParams, request.params);
+    return deleteServiceType(user, serviceTypeId);
+  });
+
   app.get('/customers', async (request) => {
     await currentUser(request);
     return { items: await listCustomers() };
@@ -113,6 +136,12 @@ export const jobRoutes: FastifyPluginAsync = async (app) => {
     const { jobId } = parseInput(JobIdParams, request.params);
     const input = parseInput(JobTransitionInput, request.body);
     return reply.code(200).send(await transitionJob(user, jobId, input));
+  });
+
+  app.delete('/:jobId', async (request) => {
+    const user = await requireRole(request, ADMIN_ROLES);
+    const { jobId } = parseInput(JobIdParams, request.params);
+    return deleteJob(user, jobId);
   });
 
   app.get('/commission/today', async (request) => {

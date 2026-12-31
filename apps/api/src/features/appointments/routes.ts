@@ -9,6 +9,7 @@ import {
   listAppointments,
   updateAppointment,
   updateAppointmentStatus,
+  deleteAppointment,
 } from './service.js';
 
 const AppointmentIdParams = z.object({ appointmentId: z.uuid() }).strict();
@@ -37,6 +38,12 @@ export const appointmentRoutes: FastifyPluginAsync = async (app) => {
     const { appointmentId } = parseInput(AppointmentIdParams, request.params);
     const input = parseInput(AppointmentUpdateInput, request.body);
     return updateAppointment(user, appointmentId, input);
+  });
+
+  app.delete('/:appointmentId', async (request) => {
+    const user = await requireRole(request, OPERATIONS_ROLES);
+    const { appointmentId } = parseInput(AppointmentIdParams, request.params);
+    return deleteAppointment(user, appointmentId);
   });
 
   app.patch('/:appointmentId/status', async (request) => {

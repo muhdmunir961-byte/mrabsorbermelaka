@@ -758,3 +758,44 @@ export async function updateInventoryItem(
   });
   return updated;
 }
+
+export async function deleteInventoryItem(user: SessionUser, itemId: string) {
+  assertManager(user);
+  const existing = await prisma.inventoryItem.findUnique({
+    where: { id: itemId },
+    include: { levels: true, _count: { select: { movements: true } } },
+  });
+  if (!existing) throw notFound('Inventory item not found');
+  const live = existing.levels.reduce((n, l) => n + l.quantity, 0);
+  const openJobUse = await prisma.stockMovement.count({
+    where: { itemId, delta: { lt: 0 }, reversedAt: null },
+  });
+  if (openJobUse > 0) throw conflict('This item is still used on active jobs; undo those scans first');
+  const poLines = await prisma.purchaseOrderLine.count({ where: { itemId } });
+  if (poLines > 0) throw conflict('This item is on a purchase order; remove it from the PO first');
+  if (live > 0 || existing._count.movements > 0) {
+    // Keep the audit trail: archive instead of a hard delete when stock history exists.
+    const archived = await prisma.inventoryItem.update({
+      where: { id: itemId },
+      data: { name: existing.name.startsWith('[Archived] ') ? existing.name : '[Archived] ' + existing.name, minLevel: 0 },
+    });
+    await prisma.stockLevel.updateMany({ where: { itemId }, data: { quantity: 0 } });
+    await recordAudit({
+      actor: user,
+      action: 'INVENTORY_ITEM_ARCHIVED',
+      entityType: 'InventoryItem',
+      entityId: itemId,
+      metadata: { sku: existing.sku },
+    });
+    return { ok: true, id: itemId, archived: true, item: archived };
+  }
+  await prisma.inventoryItem.delete({ where: { id: itemId } });
+  await recordAudit({
+    actor: user,
+    action: 'INVENTORY_ITEM_DELETED',
+    entityType: 'InventoryItem',
+    entityId: itemId,
+    metadata: { sku: existing.sku },
+  });
+  return { ok: true, id: itemId, archived: false };
+}
