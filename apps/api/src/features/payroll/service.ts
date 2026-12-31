@@ -123,8 +123,19 @@ export async function buildPreview(year: number, month: number): Promise<Payroll
   ]);
 
   const lines: PayrollLine[] = employees.map((employee) => {
-    const baseSalarySen = decryptSen(employee.baseSalaryEnc);
-    const hourlyRateSen = decryptSen(employee.hourlyRateEnc);
+    // A roster row may have a placeholder that is not a valid ciphertext yet.
+    // Treat it as unpaid (0) instead of failing the whole payroll with a 500.
+    const safeDecrypt = (stored: string | null | undefined, label: string) => {
+      if (!stored || stored.length < 8) return 0;
+      try {
+        return decryptSen(stored);
+      } catch {
+        console.warn(`payroll: ${label} could not be read for ${employee.id}, using 0`);
+        return 0;
+      }
+    };
+    const baseSalarySen = safeDecrypt(employee.baseSalaryEnc, 'baseSalaryEnc');
+    const hourlyRateSen = safeDecrypt(employee.hourlyRateEnc, 'hourlyRateEnc');
     const commissionSen = commission.get(employee.id) ?? 0;
     const overtimeHours = 0;
     const deductionsSen = 0;
