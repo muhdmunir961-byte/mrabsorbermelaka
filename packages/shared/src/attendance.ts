@@ -36,8 +36,8 @@ export const ClockInInput = z
     /** Only required when method is FACE: a base64 JPEG/PNG data URL. */
     faceImage: z
       .string()
-      .max(4_000_000, 'Imej terlalu besar')
-      .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/, 'Format imej tidak sah')
+      .max(4_000_000, 'The image is too large')
+      .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/, 'Invalid image format')
       .optional(),
     /** Only required when method is BIOMETRIC: WebAuthn assertion from device Face ID / fingerprint. */
     passkeyResponse: z.unknown().optional(),
@@ -48,11 +48,11 @@ export const ClockInInput = z
     path: ['pin'],
   })
   .refine((value) => value.method !== 'FACE' || value.faceImage !== undefined, {
-    message: 'Gambar wajah diperlukan untuk daftar masuk Face ID',
+    message: 'A face photo is required for Face ID clock-in',
     path: ['faceImage'],
   })
   .refine((value) => value.method !== 'BIOMETRIC' || value.passkeyResponse !== undefined, {
-    message: 'Pengesahan Face ID / cap jari peranti diperlukan',
+    message: 'Device Face ID / fingerprint verification is required',
     path: ['passkeyResponse'],
   });
 export type ClockInInput = z.infer<typeof ClockInInput>;
@@ -84,7 +84,7 @@ function isWeakPin(pin: string): boolean {
  */
 export const PinSetupInput = z
   .object({
-    pin: z.string().regex(/^\d{6}$/, 'PIN mesti 6 digit'),
+    pin: z.string().regex(/^\d{6}$/, 'The PIN must be 6 digits'),
     /** Required only when replacing an existing PIN. */
     currentPin: z
       .string()
@@ -93,7 +93,7 @@ export const PinSetupInput = z
   })
   .strict()
   .refine((value) => !isWeakPin(value.pin), {
-    message: 'PIN terlalu mudah diteka',
+    message: 'That PIN is too easy to guess',
     path: ['pin'],
   });
 export type PinSetupInput = z.infer<typeof PinSetupInput>;

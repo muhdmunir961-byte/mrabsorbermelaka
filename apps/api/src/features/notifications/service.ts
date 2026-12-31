@@ -30,7 +30,7 @@ export async function markNotificationRead(user: SessionUser, notificationId: st
     where: { id: notificationId, employeeId: user.employeeId },
     data: { readAt: new Date() },
   });
-  if (updated.count === 0) throw notFound('Notifikasi tidak dijumpai');
+  if (updated.count === 0) throw notFound('Notification not found');
   return { id: notificationId, read: true };
 }
 

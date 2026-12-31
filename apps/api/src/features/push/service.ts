@@ -72,7 +72,7 @@ export async function getPublicKey(): Promise<{ publicKey: string }> {
 
 /** Rotates the VAPID key pair (PRODUCER only); old subscriptions stop working. */
 export async function rotateVapid(user: SessionUser): Promise<{ publicKey: string }> {
-  if (user.role !== 'PRODUCER') throw forbidden('Hanya PRODUCER boleh jana semula kunci push');
+  if (user.role !== 'PRODUCER') throw forbidden('Only a PRODUCER can regenerate the push keys');
   const keys = webpush.generateVAPIDKeys();
   await setSetting(user, 'push.publicKey', keys.publicKey);
   await setSetting(user, 'push.privateKey', keys.privateKey);
@@ -88,8 +88,8 @@ export async function rotateVapid(user: SessionUser): Promise<{ publicKey: strin
 
 export async function saveSubscription(user: SessionUser, input: PushSubscriptionInput) {
   const endpoint = input.endpoint.trim();
-  if (!/^https:\/\//i.test(endpoint)) throw notFound('Endpoint push tidak sah');
-  if (!input.keys.p256dh || !input.keys.auth) throw notFound('Kunci langganan tidak lengkap');
+  if (!/^https:\/\//i.test(endpoint)) throw notFound('The push endpoint is not valid');
+  if (!input.keys.p256dh || !input.keys.auth) throw notFound('The subscription keys are incomplete');
   const row = await prisma.pushSubscription.upsert({
     where: { endpoint },
     update: {
@@ -187,7 +187,7 @@ export async function sendPushTest(user: SessionUser) {
   try {
     const count = await sendPushToEmployees([user.employeeId], {
       title: 'MR Absorber HR',
-      body: 'Ujian notifikasi push berjaya.',
+      body: 'Test push notification succeeded.',
       url: '/',
       tag: 'push-test',
     });

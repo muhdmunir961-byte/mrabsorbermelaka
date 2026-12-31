@@ -93,7 +93,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
   app.get('/branch/:code', async (request) => {
     const { code } = parseInput(BranchCodeParams, request.params);
     const branch = await prisma.branch.findUnique({ where: { code } });
-    if (!branch) throw Object.assign(new Error('Cawangan tidak dijumpai'), { statusCode: 404 });
+    if (!branch) throw Object.assign(new Error('Branch not found'), { statusCode: 404 });
     const today = workDateFor();
     const [activeNow, reviews] = await Promise.all([
       prisma.attendanceRecord.count({
@@ -143,7 +143,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(401).send({
           error: {
             code: 'UNAUTHENTICATED',
-            message: 'Log masuk Google dahulu untuk beri rating.',
+            message: 'Sign in with Google first to leave a rating.',
           },
         });
       }
@@ -153,7 +153,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
       if (!branch)
         return reply
           .code(404)
-          .send({ error: { code: 'NOT_FOUND', message: 'Cawangan tidak dijumpai' } });
+          .send({ error: { code: 'NOT_FOUND', message: 'Branch not found' } });
       const account = await prisma.customerAccount.findUnique({
         where: { id: customer.customerId },
         select: { id: true, name: true },
@@ -212,7 +212,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(401).send({
           error: {
             code: 'UNAUTHENTICATED',
-            message: 'Log masuk Google dahulu untuk minta temujanji.',
+            message: 'Sign in with Google first to request an appointment.',
           },
         });
       }
@@ -222,7 +222,7 @@ export const publicRoutes: FastifyPluginAsync = async (app) => {
       if (!branch)
         return reply
           .code(404)
-          .send({ error: { code: 'NOT_FOUND', message: 'Cawangan tidak dijumpai' } });
+          .send({ error: { code: 'NOT_FOUND', message: 'Branch not found' } });
       const row = await prisma.appointment.create({
         data: {
           branchId: branch.id,
@@ -268,7 +268,7 @@ const CounterFaceInput = z
 async function counterBranch(token: string) {
   const branch = await prisma.branch.findUnique({ where: { counterToken: token } });
   if (!branch) {
-    throw Object.assign(new Error('QR kaunter tidak dikenali atau sudah ditukar'), {
+    throw Object.assign(new Error('This counter QR is not recognised or has been replaced'), {
       statusCode: 404,
     });
   }
@@ -362,7 +362,7 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
         .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)
         .safeParse(image);
       if (!parsed.success) {
-        return { matched: false, employeeId: null, message: 'Format imej tidak sah' };
+        return { matched: false, employeeId: null, message: 'Invalid image format' };
       }
       const today = workDateFor();
       const records = await prisma.attendanceRecord.findMany({
@@ -410,7 +410,7 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
           return reply
             .code(400)
             .send({
-              error: { code: 'VALIDATION_FAILED', message: 'Mekanik bukan daripada cawangan ini' },
+              error: { code: 'VALIDATION_FAILED', message: 'That mechanic does not belong to this branch' },
             });
         }
         mechanicId = employee.id;
@@ -427,7 +427,7 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
           return reply
             .code(400)
             .send({
-              error: { code: 'VALIDATION_FAILED', message: 'Job bukan daripada cawangan ini' },
+              error: { code: 'VALIDATION_FAILED', message: 'That job does not belong to this branch' },
             });
         }
         jobId = job.id;
@@ -448,7 +448,7 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
         return reply
           .code(429)
           .send({
-            error: { code: 'RATE_LIMITED', message: 'Rating baru dihantar. Cuba lagi sebentar.' },
+            error: { code: 'RATE_LIMITED', message: 'A rating was just submitted. Try again shortly.' },
           });
       }
       const review = await prisma.branchReview.create({
@@ -512,10 +512,10 @@ export const counterRoutes: FastifyPluginAsync = async (app) => {
           });
           const ids = new Set(managers.map((m) => m.id));
           if (mechanicId) ids.add(mechanicId);
-          const title = `Rating ${input.stars}★ kaunter · ${plateNumber ?? branch.name}`;
+          const title = `Rating ${input.stars}★ counter · ${plateNumber ?? branch.name}`;
           const body = input.feedback
             ? `Pelanggan: ${input.feedback.slice(0, 160)}`
-            : 'Pelanggan beri rating rendah di kaunter.';
+            : 'A customer left a low rating at the counter.';
           await notifyEmployees([...ids], { kind: 'LOW_RATING', title, body });
           await sendTelegramText(`⚠️ ${title}\n${body}`);
         } catch {

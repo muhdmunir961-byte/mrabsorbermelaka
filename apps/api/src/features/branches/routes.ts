@@ -80,13 +80,13 @@ export const branchRoutes: FastifyPluginAsync = async (app) => {
   app.post('/:code/counter-token', async (request) => {
     const user = await currentUser(request);
     if (!ALL_BRANCH_ROLES.includes(user.role)) {
-      throw Object.assign(new Error('Hanya Owner/Admin boleh jana QR kaunter'), {
+      throw Object.assign(new Error('Only the Owner/Admin can generate a counter QR'), {
         statusCode: 403,
       });
     }
     const { code } = parseInput(BranchCodeParams, request.params);
     const branch = await prisma.branch.findUnique({ where: { code } });
-    if (!branch) throw Object.assign(new Error('Cawangan tidak dijumpai'), { statusCode: 404 });
+    if (!branch) throw Object.assign(new Error('Branch not found'), { statusCode: 404 });
     const token = `MRC-${randomBytes(10).toString('hex').toUpperCase()}`;
     await prisma.branch.update({ where: { id: branch.id }, data: { counterToken: token } });
     await recordAudit({
@@ -103,12 +103,12 @@ export const branchRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/:code', async (request) => {
     const user = await currentUser(request);
     if (!['OWNER', 'PRODUCER', 'ADMIN_HR'].includes(user.role)) {
-      throw Object.assign(new Error('Hanya Owner/Admin boleh ubah cawangan'), { statusCode: 403 });
+      throw Object.assign(new Error('Only the Owner/Admin can edit a branch'), { statusCode: 403 });
     }
     const { code } = parseInput(BranchCodeParams, request.params);
     const input = parseInput(BranchUpdateInput, request.body);
     const branch = await prisma.branch.findUnique({ where: { code } });
-    if (!branch) throw Object.assign(new Error('Cawangan tidak dijumpai'), { statusCode: 404 });
+    if (!branch) throw Object.assign(new Error('Branch not found'), { statusCode: 404 });
     if (
       input.name !== undefined ||
       input.latitude !== undefined ||

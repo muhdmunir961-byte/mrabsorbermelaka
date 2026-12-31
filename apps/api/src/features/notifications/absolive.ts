@@ -59,8 +59,8 @@ export async function runAbsoLiveScan(): Promise<{ sent: number }> {
   if (pending > 0) {
     sent += await sendOnce(['ADMIN_HR', 'OWNER'], {
       kind: 'ABSO_PENDING_APPROVAL',
-      title: `${pending} permohonan menunggu kelulusan`,
-      body: 'Buka halaman Dokumen / Kelulusan untuk semak dan luluskan.',
+      title: `${pending} request(s) awaiting approval`,
+      body: 'Open the Documents / Approvals page to review and approve.',
     });
   }
 
@@ -71,8 +71,8 @@ export async function runAbsoLiveScan(): Promise<{ sent: number }> {
   if (apptReq > 0) {
     sent += await sendOnce(['ADMIN_HR', 'OWNER', 'FOREMAN'], {
       kind: 'ABSO_APPOINTMENT_REQUEST',
-      title: `${apptReq} permintaan temujanji pelanggan`,
-      body: 'Pelanggan meminta temujanji melalui halaman rating. Semak di Operasi Bengkel.',
+      title: `${apptReq} customer appointment request(s)`,
+      body: 'A customer requested an appointment via the rating page. Check Workshop Operations.',
     });
   }
 
@@ -86,7 +86,7 @@ export async function runAbsoLiveScan(): Promise<{ sent: number }> {
     sent += await sendOnce(['FOREMAN', 'OWNER'], {
       kind: 'ABSO_JOB_BLOCKED',
       title: `Job tersekat: ${job.vehicle.plateNumber}`,
-      body: 'Job ini ditanda tersekat. Semak punca dan teruskan.',
+      body: 'This job is marked blocked. Check the cause and continue.',
     });
   }
 
@@ -101,7 +101,7 @@ export async function runAbsoLiveScan(): Promise<{ sent: number }> {
     sent += await sendOnce(['OWNER', 'ADMIN_HR'], {
       kind: 'ABSO_LOW_RATING',
       title: `Rating rendah (${r.stars}★) di ${r.branch.name}`,
-      body: r.feedback ?? 'Pelanggan beri rating rendah. Semak dan hubungi pelanggan.',
+      body: r.feedback ?? 'A customer left a low rating. Review it and contact the customer.',
     });
   }
 

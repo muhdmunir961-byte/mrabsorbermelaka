@@ -33,7 +33,7 @@ export function isSecretKey(key: string): boolean {
 /** Only PRODUCER may read or write secret/AI settings. */
 function assertSecretAccess(user: SessionUser, key: string) {
   if (isSecretKey(key) && user.role !== 'PRODUCER') {
-    throw forbidden('Hanya PRODUCER boleh urus kunci API / tetapan AI');
+    throw forbidden('Only a PRODUCER can manage API keys / AI settings');
   }
 }
 
@@ -72,7 +72,7 @@ export async function listSettings(user: SessionUser) {
 export async function setSetting(user: SessionUser, key: string, value: string) {
   assertSecretAccess(user, key);
   if (!isSecretKey(key) && !MANAGER_ROLES.includes(user.role)) {
-    throw forbidden('Tiada akses tetapan');
+    throw forbidden('No access to settings');
   }
   const stored = isSecretKey(key) ? encryptField(value) : value;
   const row = await prisma.appSetting.upsert({
@@ -103,7 +103,7 @@ export async function setSetting(user: SessionUser, key: string, value: string) 
 
 export async function deleteSetting(user: SessionUser, key: string) {
   assertSecretAccess(user, key);
-  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Tiada akses tetapan');
+  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('No access to settings');
   await prisma.appSetting.deleteMany({ where: { key } });
   if (key.toLowerCase() === 'ai.apikey') {
     await prisma.appSetting.deleteMany({ where: { key: 'ai.configured' } });

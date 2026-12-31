@@ -239,7 +239,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const { prisma } = await import('../../db.js');
     const row = await prisma.session.findUnique({ where: { id: sessionId } });
     if (!row || row.employeeId !== user.employeeId) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Sesi tidak dijumpai' } });
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
     }
     await revokeSession(sessionId);
     if (sessionId === user.sessionId) {

@@ -19,7 +19,7 @@ export async function pinState(user: SessionUser): Promise<{ hasPin: boolean }> 
     where: { id: user.employeeId },
     select: { pinHash: true },
   });
-  if (!row) throw notFound('Akaun ini tidak dijumpai');
+  if (!row) throw notFound('This account was not found');
   return { hasPin: row.pinHash !== null };
 }
 
@@ -32,10 +32,10 @@ export async function setClockPin(user: SessionUser, input: PinSetupInput): Prom
     where: { id: user.employeeId },
     select: { pinHash: true },
   });
-  if (!row) throw notFound('Akaun ini tidak dijumpai');
+  if (!row) throw notFound('This account was not found');
 
   if (row.pinHash !== null && !verifyPin(input.currentPin ?? '', row.pinHash)) {
-    throw unauthenticated('PIN semasa tidak sah');
+    throw unauthenticated('The current PIN is not valid');
   }
 
   await prisma.employee.update({
@@ -82,11 +82,11 @@ async function createEmployeeFromInvite(
       status: 'ACTIVE',
       branchId: branch.id,
       joinedOn: new Date(),
-      maritalStatus: 'Belum Dikemaskini',
-      emergencyContactName: 'Belum Dikemaskini',
+      maritalStatus: 'Not updated yet',
+      emergencyContactName: 'Not updated yet',
       identityCardEnc: encryptField(placeholderIc),
       identityCardIndex: blindIndex(placeholderIc),
-      addressEnc: encryptField('Belum Dikemaskini'),
+      addressEnc: encryptField('Not updated yet'),
       emergencyContactPhoneEnc: encryptField(phone),
       baseSalaryEnc: encryptSen(0),
       hourlyRateEnc: encryptSen(0),
@@ -119,7 +119,7 @@ export async function roleChoiceState(
     where: { id: user.employeeId },
     select: { roleChosenAt: true, inviteId: true },
   });
-  if (!row) throw notFound('Akaun ini tidak dijumpai');
+  if (!row) throw notFound('This account was not found');
   if (row.roleChosenAt !== null || !row.inviteId) return { needsRole: false, roleChoices: [] };
   const invite = await prisma.inviteLink.findUnique({ where: { id: row.inviteId } });
   if (!invite) return { needsRole: false, roleChoices: [] };
@@ -191,17 +191,17 @@ export async function loginWithGoogle(
     throw forbidden('This Google account has no invite. Ask for an invite link.');
   }
   if (employee.status !== 'ACTIVE' && employee.status !== 'INVITED') {
-    throw forbidden('Akaun pekerja ini tidak aktif. Hubungi HR.');
+    throw forbidden('This employee account is not active. Contact HR.');
   }
   if (employee.email && employee.email.toLowerCase() !== email) {
-    throw forbidden('E-mel Google tidak sepadan dengan rekod pekerja.');
+    throw forbidden('This Google email does not match the employee record.');
   }
   if (employee.googleSub && employee.googleSub !== identity.sub) {
-    throw forbidden('Akaun Google ini sudah dipautkan kepada identiti lain.');
+    throw forbidden('This Google account is already linked to another identity.');
   }
 
   const role = Role.safeParse(employee.role);
-  if (!role.success) throw forbidden('Peranan pekerja tidak sah.');
+  if (!role.success) throw forbidden('The employee role is invalid.');
 
   if (!employee.googleSub || employee.status === 'INVITED') {
     await prisma.employee.update({
@@ -209,7 +209,7 @@ export async function loginWithGoogle(
       data: {
         googleSub: identity.sub,
         ...(employee.status === 'INVITED' ? { status: 'ACTIVE' } : {}),
-        ...(identity.name && employee.fullName === 'Belum Didaftarkan'
+        ...(identity.name && employee.fullName === 'Not registered'
           ? { fullName: identity.name }
           : {}),
       },
@@ -239,7 +239,7 @@ export async function verifyAccountPin(user: SessionUser, pin: string): Promise<
     where: { id: user.employeeId },
     select: { pinHash: true },
   });
-  if (!row) throw notFound('Akaun ini tidak dijumpai');
-  if (!row.pinHash) throw unauthenticated('PIN belum ditetapkan');
-  if (!verifyPin(pin, row.pinHash)) throw unauthenticated('PIN tidak sah');
+  if (!row) throw notFound('This account was not found');
+  if (!row.pinHash) throw unauthenticated('No PIN has been set yet');
+  if (!verifyPin(pin, row.pinHash)) throw unauthenticated('The PIN is not valid');
 }

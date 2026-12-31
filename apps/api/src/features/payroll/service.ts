@@ -8,10 +8,9 @@ import { recordAudit } from '../audit/service.js';
 import { notifyEmployees } from '../notifications/service.js';
 
 const ROLE_LABEL: Record<string, string> = {
-  STAFF: 'Mekanik',
-  FOREMAN: 'Foreman',
+  STAFF: 'Staff',
   ADMIN_HR: 'Admin / HR',
-  OWNER: 'Pemilik',
+  OWNER: 'Owner',
   PRODUCER: 'Producer',
 };
 
@@ -48,8 +47,8 @@ function periodBounds(year: number, month: number): { from: Date; to: Date } {
 }
 
 function anomalyFor(line: { netPaySen: number; overtimeHours: number }): string | null {
-  if (line.netPaySen < 0) return 'Net pay negatif';
-  if (line.overtimeHours > 120) return 'OT melebihi 120 jam';
+  if (line.netPaySen < 0) return 'Negative net pay';
+  if (line.overtimeHours > 120) return 'Overtime over 120 hours';
   return null;
 }
 
@@ -260,7 +259,7 @@ export async function submitRun(id: string): Promise<PayrollRunDetail> {
 
   const detail = toRunDetail(run);
   if (detail.anomalyCount > 0) {
-    throw conflict(`Selesaikan ${detail.anomalyCount} anomali sebelum menghantar untuk kelulusan`);
+    throw conflict(`Resolve the ${detail.anomalyCount} anomalies before submitting for approval`);
   }
 
   return toRunDetail(await repo.setStatus(id, 'PENDING_APPROVAL'));
@@ -331,8 +330,8 @@ export async function markRunPaid(user: SessionUser, id: string): Promise<Payrol
     paid.lines.map((line) => line.employeeId),
     {
       kind: 'PAYROLL_PAID',
-      title: 'Gaji telah dibayar',
-      body: `Slip gaji ${paid.periodMonth}/${paid.periodYear} kini tersedia.`,
+      title: 'Payroll paid',
+      body: `Your ${paid.periodMonth}/${paid.periodYear} payslip is now available.`,
     },
   );
   return paid;
@@ -383,6 +382,6 @@ export async function statutoryReport(year: number, month: number) {
     periodMonth: month,
     lines,
     totals,
-    note: 'Anggaran caruman: KWSP 11% pekerja / 13% majikan, PERKESO 0.5% / 1.75%, EIS 0.2% / 0.2%, PCB 5% atas RM3,000. Sahkan kadar rasmi dengan akauntan sebelum bayar.',
+    note: 'Estimated contributions: EPF 11% employee / 13% employer, SOCSO 0.5% / 1.75%, EIS 0.2% / 0.2%, PCB 5% above RM3,000. Confirm official rates with your accountant before paying.',
   };
 }

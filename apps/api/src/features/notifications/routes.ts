@@ -33,7 +33,7 @@ export const notificationRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/notifications/telegram-test', async (request) => {
     const user = await currentUser(request);
-    if (user.role !== 'PRODUCER') throw forbidden('Hanya PRODUCER boleh uji Telegram');
+    if (user.role !== 'PRODUCER') throw forbidden('Only a PRODUCER can test Telegram');
     return sendTelegramTest();
   });
 

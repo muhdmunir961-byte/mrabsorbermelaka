@@ -14,7 +14,7 @@ export function normalizeMalaysianPhone(value: string): string {
 export const MalaysianPhone = z
   .string()
   .transform(normalizeMalaysianPhone)
-  .pipe(z.string().regex(/^\+60[0-9]{8,10}$/, 'Masukkan nombor telefon Malaysia yang sah'));
+  .pipe(z.string().regex(/^\+60[0-9]{8,10}$/, 'Enter a valid Malaysian phone number'));
 
 export const EmployeeSummary = z.object({
   id: z.uuid(),
@@ -110,7 +110,7 @@ export type EmploymentStatusInput = z.infer<typeof EmploymentStatusInput>;
 export const EmployeeCreateInput = z
   .object({
     phone: MalaysianPhone.optional(),
-    fullName: z.string().trim().min(3, 'Nama terlalu pendek').max(120),
+    fullName: z.string().trim().min(3, 'Name is too short').max(120),
     email: z.email().max(254).nullable().optional(),
     role: Role,
     branchCode: BranchCode,
@@ -120,7 +120,7 @@ export type EmployeeCreateInput = z.infer<typeof EmployeeCreateInput>;
 
 export const EmployeeRenameInput = z
   .object({
-    fullName: z.string().trim().min(3, 'Nama terlalu pendek').max(120),
+    fullName: z.string().trim().min(3, 'Name is too short').max(120),
   })
   .strict();
 export type EmployeeRenameInput = z.infer<typeof EmployeeRenameInput>;
@@ -143,6 +143,6 @@ export const EmployeeProfileUpdate = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
-    message: 'Nyatakan sekurang-kurangnya satu medan untuk dikemas kini',
+    message: 'Provide at least one field to update',
   });
 export type EmployeeProfileUpdate = z.infer<typeof EmployeeProfileUpdate>;

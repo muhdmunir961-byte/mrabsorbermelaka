@@ -13,25 +13,24 @@ import {
 } from './repository.js';
 
 const ROLE_LABEL: Record<string, string> = {
-  STAFF: 'Mekanik',
-  FOREMAN: 'Foreman',
+  STAFF: 'Staff',
   ADMIN_HR: 'Admin / HR',
-  OWNER: 'Pemilik',
+  OWNER: 'Owner',
 };
 
 const MONTHS = [
   'Jan',
   'Feb',
-  'Mac',
+  'Mar',
   'Apr',
-  'Mei',
+  'May',
   'Jun',
   'Jul',
-  'Ogos',
+  'Aug',
   'Sep',
-  'Okt',
+  'Oct',
   'Nov',
-  'Dis',
+  'Dec',
 ];
 
 /** Every month of the year, with zero where nothing happened. */
@@ -135,8 +134,8 @@ export async function buildDashboard(now = new Date()): Promise<DashboardSummary
     alerts.push({
       kind: 'MC_TREND',
       severity: 'CRITICAL',
-      title: `${longMc.length} pekerja MC melebihi 3 hari`,
-      detail: `${names}. Semak sama ada surat sakit dan ganti tugas diperlukan.`,
+      title: `${longMc.length} employees on MC for more than 3 days`,
+      detail: `${names}. Check whether a medical note and cover are needed.`,
       href: '/approvals',
     });
   }
@@ -145,8 +144,8 @@ export async function buildDashboard(now = new Date()): Promise<DashboardSummary
     alerts.push({
       kind: 'PENDING_APPROVALS',
       severity: pendingApprovals > 5 ? 'WARNING' : 'INFO',
-      title: `${pendingApprovals} permohonan menunggu kelulusan`,
-      detail: 'Permohonan cuti/MC yang belum diputuskan menyekat perancangan tenaga kerja.',
+      title: `${pendingApprovals} request(s) awaiting approval`,
+      detail: 'Undecided leave/MC requests are blocking workforce planning.',
       href: '/approvals',
     });
   }
@@ -155,8 +154,8 @@ export async function buildDashboard(now = new Date()): Promise<DashboardSummary
     alerts.push({
       kind: 'WORKSHOP_LOAD',
       severity: 'WARNING',
-      title: `${waiting} pekerjaan menunggu`,
-      detail: 'Barisan kerja melebihi 10. Pertimbangkan penugasan semula.',
+      title: `${waiting} job(s) waiting`,
+      detail: 'The job queue exceeds 10. Consider reassigning work.',
       href: '/operations',
     });
   }

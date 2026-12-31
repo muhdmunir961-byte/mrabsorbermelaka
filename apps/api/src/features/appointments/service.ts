@@ -69,7 +69,7 @@ export async function listAppointments(
 
 export async function createAppointment(user: SessionUser, input: AppointmentInput) {
   const branch = await prisma.branch.findUnique({ where: { code: input.branchCode } });
-  if (!branch) throw notFound('Cawangan tidak dijumpai');
+  if (!branch) throw notFound('Branch not found');
   const row = await prisma.appointment.create({
     data: {
       branchId: branch.id,
@@ -99,9 +99,9 @@ export async function updateAppointmentStatus(
   appointmentId: string,
   input: AppointmentStatusInput,
 ) {
-  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Hanya pengurus boleh ubah temujanji');
+  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Only a manager can change an appointment');
   const existing = await prisma.appointment.findUnique({ where: { id: appointmentId } });
-  if (!existing) throw notFound('Temujanji tidak dijumpai');
+  if (!existing) throw notFound('Appointment not found');
   const row = await prisma.appointment.update({
     where: { id: appointmentId },
     data: { status: input.status },
@@ -122,9 +122,9 @@ export async function updateAppointment(
   appointmentId: string,
   input: AppointmentUpdateInput,
 ) {
-  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Hanya pengurus boleh ubah temujanji');
+  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Only a manager can change an appointment');
   const existing = await prisma.appointment.findUnique({ where: { id: appointmentId } });
-  if (!existing) throw notFound('Temujanji tidak dijumpai');
+  if (!existing) throw notFound('Appointment not found');
   const row = await prisma.appointment.update({
     where: { id: appointmentId },
     data: {

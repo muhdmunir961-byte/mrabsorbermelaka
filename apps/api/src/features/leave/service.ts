@@ -83,7 +83,7 @@ async function submit(employee: Employee, args: SubmitArgs): Promise<LeaveSubmis
       [
         {
           path: 'startDate',
-          message: `Baki cuti tahunan tidak mencukupi: tinggal ${remainingLeaveDays(balance)} hari, diminta ${days}.`,
+          message: `Not enough annual leave: ${remainingLeaveDays(balance)} day(s) left, ${days} requested.`,
         },
       ],
       'Not enough annual leave',
@@ -128,7 +128,7 @@ async function submit(employee: Employee, args: SubmitArgs): Promise<LeaveSubmis
       names.length > 0
         ? {
             overlappingEmployeeNames: names,
-            message: `${names.length} ahli pasukan bercuti pada tarikh yang sama: ${names.join(', ')}. Kelulusan mungkin lambat.`,
+            message: `${names.length} teammate(s) are on leave on the same dates: ${names.join(', ')}. Approval may be slower.`,
           }
         : null,
   };
@@ -145,7 +145,7 @@ export async function submitLeave(
     const document = await repo.findDocument(input.attachmentId, employee.id);
     if (!document) {
       throw validationFailed([
-        { path: 'attachmentId', message: 'Dokumen sokongan tidak dijumpai untuk akaun ini.' },
+        { path: 'attachmentId', message: 'The supporting document was not found for this account.' },
       ]);
     }
   }
@@ -239,8 +239,8 @@ async function decideOne(
   });
   await notifyEmployees([request.employeeId], {
     kind: 'LEAVE_DECISION',
-    title: input.decision === 'APPROVE' ? 'Permohonan cuti diluluskan' : 'Permohonan cuti ditolak',
-    body: `${request.type} · ${request.startDate.toISOString().slice(0, 10)} hingga ${request.endDate
+    title: input.decision === 'APPROVE' ? 'Leave request approved' : 'Leave request rejected',
+    body: `${request.type} · ${request.startDate.toISOString().slice(0, 10)} to ${request.endDate
       .toISOString()
       .slice(0, 10)}`,
   });

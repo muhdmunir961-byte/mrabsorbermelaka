@@ -130,10 +130,10 @@ export function assertMayManage(
 ): void {
   if (!ADMIN_ROLES.includes(actor.role)) throw forbidden();
   if (target.role === 'PRODUCER' && actor.role !== 'PRODUCER') {
-    throw forbidden('Hanya PRODUCER boleh mengubah rekod PRODUCER');
+    throw forbidden('Only a PRODUCER can edit a PRODUCER record');
   }
   if (target.role === 'OWNER' && actor.role !== 'OWNER' && actor.role !== 'PRODUCER') {
-    throw forbidden('Hanya OWNER atau PRODUCER boleh mengubah rekod OWNER');
+    throw forbidden('Only an OWNER or PRODUCER can edit an OWNER record');
   }
 }
 
@@ -144,14 +144,14 @@ export function assertMayAssignRole(
 ): void {
   if (!ADMIN_ROLES.includes(actor.role)) throw forbidden();
   if (role === 'PRODUCER' && actor.role !== 'PRODUCER') {
-    throw forbidden('Hanya PRODUCER boleh melantik PRODUCER');
+    throw forbidden('Only a PRODUCER can appoint a PRODUCER');
   }
   if (
     (role === 'OWNER' || role === 'ADMIN_HR') &&
     actor.role !== 'OWNER' &&
     actor.role !== 'PRODUCER'
   ) {
-    throw forbidden('Hanya OWNER atau PRODUCER boleh mencipta akaun ADMIN_HR atau OWNER');
+    throw forbidden('Only an OWNER or PRODUCER can create ADMIN_HR or OWNER accounts');
   }
 }
 
@@ -211,7 +211,7 @@ export async function updateEmployeeEmail(
   const normalised = email.trim().toLowerCase();
   const clash = await repo.findByEmail(normalised);
   if (clash && clash.id !== employeeId) {
-    throw conflict('E-mel ini sudah digunakan oleh pekerja lain');
+    throw conflict('This email is already used by another employee');
   }
   const updated = await repo.updateEmail(employeeId, normalised);
   await recordAudit({
@@ -234,10 +234,10 @@ export async function renameEmployee(
 
   const name = fullName.trim().replace(/\s+/g, ' ');
   if (name.length < 3) {
-    throw validationFailed([{ path: 'fullName', message: 'Nama terlalu pendek' }]);
+    throw validationFailed([{ path: 'fullName', message: 'Name is too short' }]);
   }
   if (name.length > 120) {
-    throw validationFailed([{ path: 'fullName', message: 'Nama terlalu panjang' }]);
+    throw validationFailed([{ path: 'fullName', message: 'Name is too long' }]);
   }
 
   const updated = await repo.rename(employeeId, name);
@@ -267,26 +267,26 @@ export async function createEmployee(
 ): Promise<{ id: string; fullName: string; phone: string; role: string }> {
   assertMayAssignRole(actor, input.role);
 
-  const name = (input.fullName ?? input.email ?? 'Belum Didaftarkan').trim().replace(/\s+/g, ' ');
+  const name = (input.fullName ?? input.email ?? 'Not registered').trim().replace(/\s+/g, ' ');
   if (name.length < 3) {
-    throw validationFailed([{ path: 'fullName', message: 'Nama terlalu pendek' }]);
+    throw validationFailed([{ path: 'fullName', message: 'Name is too short' }]);
   }
   if (name.length > 120) {
-    throw validationFailed([{ path: 'fullName', message: 'Nama terlalu panjang' }]);
+    throw validationFailed([{ path: 'fullName', message: 'Name is too long' }]);
   }
 
   const phone = input.phone ?? `+60${String(Math.floor(100000000 + Math.random() * 899999999))}`;
   const existing = await repo.findByPhone(phone);
   if (existing) {
-    throw conflict(`Nombor ${phone} sudah didaftarkan untuk ${existing.fullName}`);
+    throw conflict(`Phone number ${phone} is already registered to ${existing.fullName}`);
   }
   if (input.email) {
     const emailClash = await repo.findByEmail(input.email.toLowerCase());
-    if (emailClash) throw conflict('E-mel ini sudah digunakan oleh pekerja lain');
+    if (emailClash) throw conflict('This email is already used by another employee');
   }
 
   const branch = await repo.findBranchByCode(input.branchCode);
-  if (!branch) throw notFound(`Cawangan ${input.branchCode} tidak wujud`);
+  if (!branch) throw notFound(`Branch ${input.branchCode} does not exist`);
 
   // Unique placeholder so the blind index does not collide between new records.
   const placeholderIc = `000000-00-${phone.slice(-6)}`;
@@ -294,7 +294,7 @@ export async function createEmployee(
   const clash = await repo.findByIdentityIndex(identityCardIndex);
   if (clash) {
     throw conflict(
-      'Rekod placeholder bertembung; daftar pekerja ini melalui web dengan IC sebenar',
+      'Placeholder record clash; register this employee on the web with a real IC number',
     );
   }
 
@@ -306,11 +306,11 @@ export async function createEmployee(
     branchId: branch.id,
     status: input.email && !input.phone ? 'INVITED' : 'ACTIVE',
     joinedOn: new Date(),
-    maritalStatus: 'Belum Dikemaskini',
-    emergencyContactName: 'Belum Dikemaskini',
+    maritalStatus: 'Not updated yet',
+    emergencyContactName: 'Not updated yet',
     identityCardEnc: encryptField(placeholderIc),
     identityCardIndex,
-    addressEnc: encryptField('Belum Dikemaskini'),
+    addressEnc: encryptField('Not updated yet'),
     emergencyContactPhoneEnc: encryptField(phone),
     baseSalaryEnc: encryptSen(0),
     hourlyRateEnc: encryptSen(0),
@@ -349,12 +349,12 @@ export async function updateEmployeeProfile(
   if (input.fullName !== undefined) {
     const name = input.fullName.trim().replace(/\s+/g, ' ');
     if (name.length < 3)
-      throw validationFailed([{ path: 'fullName', message: 'Nama terlalu pendek' }]);
+      throw validationFailed([{ path: 'fullName', message: 'Name is too short' }]);
     data.fullName = name;
   }
   if (input.phone !== undefined) {
     const clash = await repo.findByPhone(input.phone);
-    if (clash && clash.id !== employeeId) throw conflict('Nombor telefon ini sudah digunakan');
+    if (clash && clash.id !== employeeId) throw conflict('This phone number is already in use');
     data.phone = input.phone;
   }
   if (input.email !== undefined) {
@@ -364,7 +364,7 @@ export async function updateEmployeeProfile(
     } else {
       const email = input.email.trim().toLowerCase();
       const clash = await repo.findByEmail(email);
-      if (clash && clash.id !== employeeId) throw conflict('E-mel ini sudah digunakan');
+      if (clash && clash.id !== employeeId) throw conflict('This email is already in use');
       data.email = email;
       data.googleSub = null;
     }
@@ -372,7 +372,7 @@ export async function updateEmployeeProfile(
   if (input.identityCardNumber !== undefined) {
     const index = blindIndex(input.identityCardNumber);
     const clash = await repo.findByIdentityIndex(index);
-    if (clash && clash.id !== employeeId) throw conflict('Nombor IC ini sudah digunakan');
+    if (clash && clash.id !== employeeId) throw conflict('This IC number is already in use');
     data.identityCardEnc = encryptField(input.identityCardNumber);
     data.identityCardIndex = index;
   }
@@ -421,22 +421,22 @@ export async function updateEmployeeAdmin(
   let branchId: string | undefined;
   if (input.branchCode) {
     const branch = await repo.findBranchByCode(input.branchCode);
-    if (!branch) throw notFound(`Cawangan ${input.branchCode} tidak wujud`);
+    if (!branch) throw notFound(`Branch ${input.branchCode} does not exist`);
     branchId = branch.id;
   }
   if (input.email) {
     const normalized = input.email.toLowerCase();
     const clash = await repo.findByEmail(normalized);
     if (clash && clash.id !== employeeId)
-      throw conflict('E-mel ini sudah digunakan oleh pekerja lain');
+      throw conflict('This email is already used by another employee');
   }
   if (input.phone) {
     const normalized = normalizeMalaysianPhone(input.phone);
     if (!/^\+60[0-9]{8,10}$/.test(normalized)) {
-      throw validationFailed([{ path: 'phone', message: 'Nombor telefon tidak sah' }]);
+      throw validationFailed([{ path: 'phone', message: 'The phone number is not valid' }]);
     }
     const clash = await repo.findByPhone(normalized);
-    if (clash && clash.id !== employeeId) throw conflict('Nombor telefon ini sudah digunakan');
+    if (clash && clash.id !== employeeId) throw conflict('This phone number is already in use');
     input.phone = normalized;
   }
   const updated = await prisma.employee.update({

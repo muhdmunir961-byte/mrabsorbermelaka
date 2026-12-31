@@ -60,7 +60,7 @@ export async function listPasskeys(user: SessionUser) {
   });
   return rows.map((row) => ({
     id: row.id,
-    deviceName: row.deviceName ?? 'Peranti Face ID / cap jari',
+    deviceName: row.deviceName ?? 'Face ID / fingerprint device',
     transports: parseTransports(row.transports) ?? [],
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
@@ -72,7 +72,7 @@ export async function beginRegistration(user: SessionUser) {
     where: { id: user.employeeId },
     select: { id: true, fullName: true, email: true, phone: true },
   });
-  if (!employee) throw notFound('Akaun tidak dijumpai');
+  if (!employee) throw notFound('Account not found');
   const existing = await prisma.passkeyCredential.findMany({
     where: { employeeId: user.employeeId },
     select: { credentialId: true, transports: true },
@@ -124,7 +124,7 @@ export async function verifyRegistration(
     where: { employeeId: user.employeeId, purpose: 'REGISTER', expiresAt: { gt: new Date() } },
     orderBy: { createdAt: 'desc' },
   });
-  if (!challenge) throw unauthenticated('Cabaran pendaftaran sudah tamat. Cuba lagi.');
+  if (!challenge) throw unauthenticated('The registration challenge has expired. Try again.');
   const { rpID, origins } = relyingParty();
   let verification;
   try {
@@ -136,17 +136,17 @@ export async function verifyRegistration(
       requireUserVerification: true,
     });
   } catch {
-    throw unauthenticated('Pendaftaran Face ID gagal disahkan');
+    throw unauthenticated('Face ID registration could not be verified');
   }
   await prisma.passkeyChallenge.delete({ where: { id: challenge.id } }).catch(() => null);
   if (!verification.verified || !verification.registrationInfo) {
-    throw unauthenticated('Pendaftaran Face ID tidak sah');
+    throw unauthenticated('Face ID registration is not valid');
   }
   const info = verification.registrationInfo;
   const credentialId = info.credential.id;
   const existing = await prisma.passkeyCredential.findUnique({ where: { credentialId } });
   if (existing && existing.employeeId !== user.employeeId) {
-    throw conflict('Peranti ini sudah didaftarkan untuk akaun lain');
+    throw conflict('This device is already registered to another account');
   }
   const publicKey = Buffer.from(info.credential.publicKey).toString('base64url');
   await prisma.passkeyCredential.upsert({
@@ -154,7 +154,7 @@ export async function verifyRegistration(
     update: {
       publicKey,
       counter: info.credential.counter,
-      deviceName: deviceName ?? existing?.deviceName ?? 'Peranti Face ID / cap jari',
+      deviceName: deviceName ?? existing?.deviceName ?? 'Face ID / fingerprint device',
       transports: JSON.stringify(info.credential.transports ?? []),
     },
     create: {
@@ -162,7 +162,7 @@ export async function verifyRegistration(
       credentialId,
       publicKey,
       counter: info.credential.counter,
-      deviceName: deviceName ?? 'Peranti Face ID / cap jari',
+      deviceName: deviceName ?? 'Face ID / fingerprint device',
       transports: JSON.stringify(info.credential.transports ?? []),
     },
   });
@@ -173,12 +173,12 @@ export async function verifyRegistration(
     entityId: credentialId,
     metadata: { deviceName: deviceName ?? null },
   });
-  return { enrolled: true, deviceName: deviceName ?? 'Peranti Face ID / cap jari' };
+  return { enrolled: true, deviceName: deviceName ?? 'Face ID / fingerprint device' };
 }
 
 export async function removePasskey(user: SessionUser, passkeyId: string) {
   const row = await prisma.passkeyCredential.findUnique({ where: { id: passkeyId } });
-  if (!row || row.employeeId !== user.employeeId) throw notFound('Peranti tidak dijumpai');
+  if (!row || row.employeeId !== user.employeeId) throw notFound('Device not found');
   await prisma.passkeyCredential.delete({ where: { id: passkeyId } });
   await recordAudit({
     actor: user,
@@ -256,25 +256,25 @@ async function verifyAssertion(
 ) {
   const response = rawResponse as AuthenticationResponseJSON;
   if (!response || typeof response.id !== 'string' || !response.response?.clientDataJSON) {
-    throw unauthenticated('Respons Face ID tidak sah');
+    throw unauthenticated('The Face ID response is not valid');
   }
   const challengeValue = challengeFromClientData(response.response.clientDataJSON);
-  if (!challengeValue) throw unauthenticated('Cabaran Face ID tidak sah');
+  if (!challengeValue) throw unauthenticated('The Face ID challenge is not valid');
   const challenge = await prisma.passkeyChallenge.findUnique({
     where: { challenge: challengeValue },
   });
   if (!challenge || challenge.purpose !== purpose || challenge.expiresAt.getTime() <= Date.now()) {
-    throw unauthenticated('Cabaran Face ID sudah tamat. Cuba lagi.');
+    throw unauthenticated('The Face ID challenge has expired. Try again.');
   }
   if (expectedEmployeeId && challenge.employeeId !== expectedEmployeeId) {
-    throw unauthenticated('Cabaran Face ID bukan untuk akaun ini');
+    throw unauthenticated('This Face ID challenge is not for this account');
   }
   const credential = await prisma.passkeyCredential.findUnique({
     where: { credentialId: response.id },
   });
-  if (!credential) throw unauthenticated('Peranti ini belum didaftarkan');
+  if (!credential) throw unauthenticated('This device is not registered yet');
   if (expectedEmployeeId && credential.employeeId !== expectedEmployeeId) {
-    throw unauthenticated('Peranti ini bukan milik akaun semasa');
+    throw unauthenticated('This device does not belong to the signed-in account');
   }
 
   const { rpID, origins } = relyingParty();
@@ -296,9 +296,9 @@ async function verifyAssertion(
       requireUserVerification: true,
     });
   } catch {
-    throw unauthenticated('Pengesahan Face ID gagal');
+    throw unauthenticated('Face ID verification failed');
   }
-  if (!verification.verified) throw unauthenticated('Pengesahan Face ID tidak sah');
+  if (!verification.verified) throw unauthenticated('Face ID verification is not valid');
 
   await prisma.passkeyCredential.update({
     where: { id: credential.id },
@@ -315,7 +315,7 @@ export async function verifyLogin(rawResponse: unknown) {
     select: { id: true, fullName: true, role: true, status: true },
   });
   if (!employee || employee.status !== 'ACTIVE') {
-    throw unauthenticated('Akaun pekerja ini tidak aktif');
+    throw unauthenticated('This employee account is not active');
   }
   await recordAudit({
     actor: { employeeId: employee.id, fullName: employee.fullName },

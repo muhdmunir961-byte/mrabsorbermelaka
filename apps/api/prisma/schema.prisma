@@ -217,6 +217,16 @@ model AttendanceRecord {
   overtimeMinutes   Int       @default(0)
   faceImageEnc      String?
   deviceId          String?
+  /// Full GPS fix at clock-in (the point the geofence was measured from).
+  clockInLat        Float?
+  clockInLon        Float?
+  clockInAccuracyM  Int?
+  /// Full GPS fix at clock-out, plus how far from the branch and how long the shift ran.
+  clockOutLat       Float?
+  clockOutLon       Float?
+  clockOutAccuracyM Int?
+  clockOutDistanceM Int?
+  workedMinutes     Int?
   createdAt         DateTime  @default(now())
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)

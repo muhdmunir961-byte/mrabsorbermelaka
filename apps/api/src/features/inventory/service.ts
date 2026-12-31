@@ -17,12 +17,12 @@ const MANAGER_ROLES: readonly string[] = ['FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODU
 const ADMIN_APPROVE_ROLES: readonly string[] = ['ADMIN_HR', 'OWNER', 'PRODUCER'];
 
 function assertManager(user: SessionUser) {
-  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Akses inventori untuk pengurus ke atas');
+  if (!MANAGER_ROLES.includes(user.role)) throw forbidden('Inventory access requires a manager role or above');
 }
 
 async function branchByCode(code: string) {
   const branch = await prisma.branch.findUnique({ where: { code } });
-  if (!branch) throw notFound('Cawangan tidak dijumpai');
+  if (!branch) throw notFound('Branch not found');
   return branch;
 }
 
@@ -71,7 +71,7 @@ export async function listInventory() {
 export async function createInventoryItem(user: SessionUser, input: InventoryItemInput) {
   assertManager(user);
   const existing = await prisma.inventoryItem.findUnique({ where: { sku: input.sku } });
-  if (existing) throw conflict('SKU ini sudah wujud');
+  if (existing) throw conflict('This SKU already exists');
 
   const branches = await prisma.branch.findMany({ select: { id: true, code: true } });
   const codeToId = new Map(branches.map((b) => [b.code, b.id]));
@@ -124,7 +124,7 @@ export async function recordStockMovement(
     prisma.inventoryItem.findUnique({ where: { id: itemId } }),
     branchByCode(input.branchCode),
   ]);
-  if (!item) throw notFound('Item inventori tidak dijumpai');
+  if (!item) throw notFound('Inventory item not found');
   return applyStockMovement(user, item, branch, input);
 }
 
@@ -137,7 +137,7 @@ async function alertLowStock(
   branchCode: string,
   remaining: number,
 ) {
-  const title = `Stok rendah: ${itemName} (${branchCode})`;
+  const title = `Low stock: ${itemName} (${branchCode})`;
   const since = new Date(Date.now() - 12 * 3600_000);
   const exists = await prisma.notification.findFirst({
     where: { kind: 'ABSO_STOCK_LOW', title, createdAt: { gte: since } },
@@ -148,7 +148,7 @@ async function alertLowStock(
     where: { status: 'ACTIVE', role: { in: ['OWNER', 'PRODUCER', 'FOREMAN'] } },
     select: { id: true },
   });
-  const body = `Baki ${remaining} ${unit}, minimum ${minLevel}. Item ${itemId}.`;
+  const body = `Remaining ${remaining} ${unit}, minimum ${minLevel}. Item ${itemId}.`;
   await notifyEmployees(
     owners.map((o) => o.id),
     { kind: 'ABSO_STOCK_LOW', title, body },
@@ -163,9 +163,9 @@ export async function reverseStockMovement(user: SessionUser, movementId: string
     where: { id: movementId },
     include: { item: { select: { id: true, name: true, unit: true } }, branch: true },
   });
-  if (!movement) throw notFound('Rekod stok tidak dijumpai');
-  if (movement.delta >= 0) throw conflict('Hanya rekod stok keluar boleh dibatalkan');
-  if (movement.reversedAt) throw conflict('Rekod ini sudah dibatalkan');
+  if (!movement) throw notFound('Stock record not found');
+  if (movement.delta >= 0) throw conflict('Only stock-out records can be reversed');
+  if (movement.reversedAt) throw conflict('This record has already been reversed');
 
   const qty = Math.abs(movement.delta);
   const created = await prisma.$transaction(async (tx) => {
@@ -173,7 +173,7 @@ export async function reverseStockMovement(user: SessionUser, movementId: string
       where: { id: movement.id, reversedAt: null },
       data: { reversedAt: new Date() },
     });
-    if (marked.count === 0) throw conflict('Rekod ini sudah dibatalkan');
+    if (marked.count === 0) throw conflict('This record has already been reversed');
     const level = await tx.stockLevel.findUnique({
       where: { itemId_branchId: { itemId: movement.itemId, branchId: movement.branchId } },
     });
@@ -189,7 +189,7 @@ export async function reverseStockMovement(user: SessionUser, movementId: string
         branchId: movement.branchId,
         delta: qty,
         reason: 'ADJUST',
-        note: `Batal scan ${movement.id}`,
+        note: `Reverse scan ${movement.id}`,
         jobId: movement.jobId,
         actorId: user.employeeId,
       },
@@ -234,7 +234,7 @@ async function applyStockMovement(
     const next = current + input.delta;
     if (next < 0) {
       throw validationFailed(
-        [{ path: 'delta', message: `Stok tidak cukup. Baki semasa ${current} ${item.unit}.` }],
+        [{ path: 'delta', message: `Not enough stock. Current balance ${current} ${item.unit}.` }],
         'Insufficient stock',
       );
     }
@@ -248,10 +248,10 @@ async function applyStockMovement(
         where: { id: input.jobId },
         select: { id: true, branchId: true },
       });
-      if (!job) throw notFound('Job tidak dijumpai');
+      if (!job) throw notFound('Job not found');
       if (job.branchId !== branch.id) {
         throw validationFailed([
-          { path: 'jobId', message: 'Job ini bukan daripada cawangan ini.' },
+          { path: 'jobId', message: 'This job does not belong to this branch.' },
         ]);
       }
     }
@@ -319,20 +319,20 @@ export async function checkoutItemByQr(
   const item = await prisma.inventoryItem.findFirst({
     where: { OR: [{ qrToken: input.qrToken.trim() }, { sku: input.qrToken.trim() }] },
   });
-  if (!item) throw notFound('QR stok tidak dikenali');
+  if (!item) throw notFound('Stock QR not recognised');
   const job = await prisma.job.findUnique({
     where: { id: input.jobId },
     include: { branch: { select: { code: true, name: true } } },
   });
-  if (!job) throw notFound('Job tidak dijumpai');
+  if (!job) throw notFound('Job not found');
   const qty = Math.max(1, Math.min(input.quantity ?? 1, 100));
   const branchCode = (await prisma.branch.findUnique({ where: { id: job.branchId } }))?.code;
-  if (!branchCode) throw notFound('Cawangan job tidak dijumpai');
+  if (!branchCode) throw notFound("The job's branch was not found");
   const movement = await recordStockMovement(user, item.id, {
     branchCode: branchCode as 'MELAKA_UTAMA' | 'SUNGAI_UDANG',
     delta: -qty,
     reason: 'USE',
-    note: `Dipakai pada job ${job.id}`,
+    note: `Used on job ${job.id}`,
     jobId: job.id,
   });
   const level = await prisma.stockLevel.findFirst({
@@ -356,7 +356,7 @@ async function employeeBranchCode(user: SessionUser): Promise<string> {
     where: { id: user.employeeId },
     select: { branch: { select: { code: true } } },
   });
-  if (!row) throw notFound('Pekerja tidak dijumpai');
+  if (!row) throw notFound('Employee not found');
   return row.branch.code;
 }
 
@@ -401,7 +401,7 @@ async function matchInventoryByCode(token: string): Promise<ScanMatch> {
       );
     }
   }
-  throw notFound('QR, SKU, batch atau nombor siri tidak dikenali');
+  throw notFound('QR, SKU, batch or series number not recognised');
 }
 
 /**
@@ -418,11 +418,11 @@ export async function scanStockOut(
     input.branchCode ?? user.branchCode ?? (await employeeBranchCode(user)),
   );
   if (!scope.all && !scope.branchIds.includes(branch.id)) {
-    throw forbidden('Cawangan ini bukan cawangan anda');
+    throw forbidden('This branch is not your branch');
   }
 
   const token = normaliseScanToken(input.qrToken);
-  if (!token) throw validationFailed([{ path: 'qrToken', message: 'Token QR kosong' }]);
+  if (!token) throw validationFailed([{ path: 'qrToken', message: 'The QR token is empty' }]);
 
   // Match by QR token, SKU, batch number or series number. Batch/series may
   // repeat across items, so an ambiguous code is refused instead of guessing.
@@ -437,12 +437,12 @@ export async function scanStockOut(
   let job = null;
   if (input.jobId) {
     job = await prisma.job.findUnique({ where: { id: input.jobId }, include: jobInclude });
-    if (!job) throw notFound('Job tidak dijumpai');
+    if (!job) throw notFound('Job not found');
     if (job.branchId !== branch.id) {
-      throw validationFailed([{ path: 'jobId', message: 'Job daripada cawangan lain' }]);
+      throw validationFailed([{ path: 'jobId', message: 'That job belongs to another branch' }]);
     }
     if (job.status === 'COMPLETED' || job.status === 'CANCELLED') {
-      throw conflict('Job ini sudah siap atau dibatalkan');
+      throw conflict('This job is already completed or cancelled');
     }
   } else {
     job = await prisma.job.findFirst({
@@ -451,7 +451,7 @@ export async function scanStockOut(
       include: jobInclude,
     });
     if (!job) {
-      throw conflict(`Tiada job sedang diproses di ${branch.name}. Mula job dahulu di Operasi.`);
+      throw conflict(`No job is in progress at ${branch.name}. Start a job first in Operations.`);
     }
   }
 
@@ -506,7 +506,7 @@ export async function scanContext(user: SessionUser, branchCode?: string) {
     branchCode ?? user.branchCode ?? (await employeeBranchCode(user)),
   );
   if (!scope.all && !scope.branchIds.includes(branch.id)) {
-    throw forbidden('Cawangan ini bukan cawangan anda');
+    throw forbidden('This branch is not your branch');
   }
   const jobs = await prisma.job.findMany({
     where: { branchId: branch.id, status: { in: ['IN_PROGRESS', 'BLOCKED'] } },
@@ -621,7 +621,7 @@ export async function createPurchaseOrder(user: SessionUser, input: PurchaseOrde
     select: { id: true },
   });
   if (items.length !== new Set(input.lines.map((l) => l.itemId)).size) {
-    throw validationFailed([{ path: 'lines', message: 'Ada item inventori tidak dijumpai' }]);
+    throw validationFailed([{ path: 'lines', message: 'Some inventory items were not found' }]);
   }
   const totalSen = input.lines.reduce((sum, l) => sum + l.quantity * l.unitCostSen, 0);
   const year = new Date().getFullYear();
@@ -660,11 +660,11 @@ export async function createPurchaseOrder(user: SessionUser, input: PurchaseOrde
 
 export async function approvePurchaseOrder(user: SessionUser, orderId: string) {
   if (!ADMIN_APPROVE_ROLES.includes(user.role)) {
-    throw forbidden('Hanya admin, pemilik atau producer boleh luluskan PO');
+    throw forbidden('Only admin, the owner or a producer can approve a PO');
   }
   const order = await prisma.purchaseOrder.findUnique({ where: { id: orderId } });
-  if (!order) throw notFound('PO tidak dijumpai');
-  if (order.status !== 'DRAFT') throw conflict('Hanya PO draf boleh diluluskan');
+  if (!order) throw notFound('Purchase order not found');
+  if (order.status !== 'DRAFT') throw conflict('Only draft purchase orders can be approved');
   const updated = await prisma.purchaseOrder.update({
     where: { id: orderId },
     data: { status: 'APPROVED', approvedById: user.employeeId, approvedAt: new Date() },
@@ -685,8 +685,8 @@ export async function receivePurchaseOrder(user: SessionUser, orderId: string) {
     where: { id: orderId },
     include: { lines: true },
   });
-  if (!order) throw notFound('PO tidak dijumpai');
-  if (order.status !== 'APPROVED') throw conflict('PO mesti diluluskan dahulu sebelum diterima');
+  if (!order) throw notFound('Purchase order not found');
+  if (order.status !== 'APPROVED') throw conflict('The purchase order must be approved before it can be received');
 
   await prisma.$transaction(async (tx) => {
     for (const line of order.lines) {
@@ -733,10 +733,10 @@ export async function updateInventoryItem(
 ) {
   assertManager(user);
   const existing = await prisma.inventoryItem.findUnique({ where: { id: itemId } });
-  if (!existing) throw notFound('Item inventori tidak dijumpai');
+  if (!existing) throw notFound('Inventory item not found');
   if (input.sku && input.sku !== existing.sku) {
     const clash = await prisma.inventoryItem.findUnique({ where: { sku: input.sku } });
-    if (clash) throw conflict('SKU ini sudah wujud');
+    if (clash) throw conflict('This SKU already exists');
   }
   const updated = await prisma.inventoryItem.update({ where: { id: itemId }, data: input });
   await recordAudit({

@@ -102,6 +102,9 @@ export const attendanceRepository = {
     coverMode?: string | null;
     faceImageEnc?: string | null;
     deviceId?: string | null;
+    clockInLat?: number | null;
+    clockInLon?: number | null;
+    clockInAccuracyM?: number | null;
   }) {
     return prisma.attendanceRecord.create({ data });
   },
@@ -113,10 +116,21 @@ export const attendanceRepository = {
     });
   },
 
-  close(recordId: string, clockOutAt: Date, overtimeMinutes = 0) {
+  close(
+    recordId: string,
+    clockOutAt: Date,
+    overtimeMinutes = 0,
+    extra: {
+      clockOutLat?: number | null;
+      clockOutLon?: number | null;
+      clockOutAccuracyM?: number | null;
+      clockOutDistanceM?: number | null;
+      workedMinutes?: number | null;
+    } = {},
+  ) {
     return prisma.attendanceRecord.update({
       where: { id: recordId, clockOutAt: null },
-      data: { clockOutAt, overtimeMinutes },
+      data: { clockOutAt, overtimeMinutes, ...extra },
     });
   },
 

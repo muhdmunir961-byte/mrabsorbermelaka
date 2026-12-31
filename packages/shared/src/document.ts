@@ -25,7 +25,7 @@ export const UploadMetadata = z
   .object({
     kind: DocumentKind,
     mimeType: AllowedMimeType,
-    sizeBytes: z.int().positive().max(MAX_UPLOAD_BYTES, 'Fail melebihi 5 MB'),
+    sizeBytes: z.int().positive().max(MAX_UPLOAD_BYTES, 'File exceeds 5 MB'),
   })
   .strict();
 export type UploadMetadata = z.infer<typeof UploadMetadata>;

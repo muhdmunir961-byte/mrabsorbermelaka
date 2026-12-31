@@ -23,7 +23,7 @@ export function requireGoogleConfig(): {
   redirectUri: string;
 } {
   if (!googleConfigured()) {
-    throw conflict('Google login belum dikonfigurasi pada pelayan ini.');
+    throw conflict('Google login is not configured on this server.');
   }
   return {
     clientId: env.GOOGLE_CLIENT_ID as string,
@@ -79,7 +79,7 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleIdentity> 
     error?: unknown;
   } | null;
   if (!response.ok || typeof payload?.id_token !== 'string') {
-    throw conflict('Pengesahan Google gagal. Sila cuba lagi.');
+    throw conflict('Google sign-in failed. Please try again.');
   }
 
   const { payload: claims } = await jwtVerify(payload.id_token, GOOGLE_JWKS, {
@@ -91,10 +91,10 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleIdentity> 
   const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : null;
   const emailVerified = claims.email_verified === true;
   if (!sub || !email || !emailVerified) {
-    throw conflict('Akaun Google perlu mempunyai e-mel yang disahkan.');
+    throw conflict('This Google account needs a verified email address.');
   }
   if (!isEmailAllowed(email)) {
-    throw conflict('Domain e-mel akaun Google ini tidak dibenarkan.');
+    throw conflict('This Google account email domain is not allowed.');
   }
 
   return {

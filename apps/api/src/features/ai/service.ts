@@ -19,7 +19,7 @@ export interface AiConfigView {
 
 export async function getAiConfig(user: SessionUser): Promise<AiConfigView> {
   if (user.role !== 'PRODUCER') {
-    throw forbidden('Hanya PRODUCER boleh lihat konfigurasi AI');
+    throw forbidden('Only a PRODUCER can view the AI configuration');
   }
   const [provider, baseUrl, model, apiKey] = await Promise.all([
     readSetting('ai.provider'),
@@ -41,7 +41,7 @@ export async function saveAiConfig(
   input: { provider?: string; baseUrl?: string; model?: string; apiKey?: string },
 ) {
   if (user.role !== 'PRODUCER') {
-    throw forbidden('Hanya PRODUCER boleh simpan kunci API AI');
+    throw forbidden('Only a PRODUCER can save the AI API key');
   }
   if (input.provider !== undefined) await setSetting(user, 'ai.provider', input.provider);
   if (input.baseUrl !== undefined) await setSetting(user, 'ai.baseUrl', input.baseUrl);
@@ -61,7 +61,7 @@ export async function saveAiConfig(
 /** Clears the stored AI provider, base URL, model and API key (PRODUCER only). */
 export async function resetAiConfig(user: SessionUser): Promise<AiConfigView> {
   if (user.role !== 'PRODUCER') {
-    throw forbidden('Hanya PRODUCER boleh reset konfigurasi AI');
+    throw forbidden('Only a PRODUCER can reset the AI configuration');
   }
   await prisma.appSetting.deleteMany({
     where: { key: { in: ['ai.provider', 'ai.baseUrl', 'ai.model', 'ai.apiKey', 'ai.configured'] } },
@@ -85,7 +85,7 @@ export async function listAiModels(
   input: AiModelsInput,
 ): Promise<{ models: string[]; baseUrl: string }> {
   if (user.role !== 'PRODUCER') {
-    throw forbidden('Hanya PRODUCER boleh cari model AI');
+    throw forbidden('Only a PRODUCER can look up AI models');
   }
   const [storedBaseUrl, storedApiKey] = await Promise.all([
     readSetting('ai.baseUrl'),
@@ -94,16 +94,16 @@ export async function listAiModels(
   const baseUrl = (input.baseUrl?.trim() || storedBaseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
   const apiKey = input.apiKey?.trim() || storedApiKey;
   if (!apiKey) {
-    throw forbidden('Masukkan API key dahulu sebelum cari model');
+    throw forbidden('Enter an API key before looking up models');
   }
   let parsed: URL;
   try {
     parsed = new URL(baseUrl);
   } catch {
-    throw forbidden('Base URL tidak sah');
+    throw forbidden('The base URL is not valid');
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw forbidden('Base URL mesti bermula dengan http:// atau https://');
+    throw forbidden('The base URL must start with http:// or https://');
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
@@ -116,7 +116,7 @@ export async function listAiModels(
     });
   } catch {
     clearTimeout(timer);
-    throw new Error('Tidak dapat hubungi provider AI. Semak Base URL dan rangkaian.');
+    throw new Error('Could not reach the AI provider. Check the base URL and network.');
   }
   clearTimeout(timer);
   const data = (await res.json().catch(() => null)) as {
@@ -125,7 +125,7 @@ export async function listAiModels(
     error?: { message?: string };
   } | null;
   if (!res.ok) {
-    throw new Error(data?.error?.message ?? `Provider AI pulangkan ralat (${res.status})`);
+    throw new Error(data?.error?.message ?? `The AI provider returned an error (${res.status})`);
   }
   const rawList: string[] = [];
   if (Array.isArray(data?.data)) {
@@ -141,7 +141,7 @@ export async function listAiModels(
     a.localeCompare(b),
   );
   if (!models.length) {
-    throw new Error('Provider tidak pulangkan sebarang model dari /models');
+    throw new Error('The provider returned no models from /models');
   }
   return { models, baseUrl };
 }
@@ -200,7 +200,7 @@ export async function aiChat(
   ]);
   if (!apiKey) {
     throw forbidden(
-      'Kunci API AI belum ditetapkan. Hanya PRODUCER boleh menetapkannya dalam Admin.',
+      'The AI API key is not set. Only a PRODUCER can set it in Admin.',
     );
   }
   const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
@@ -297,7 +297,7 @@ export async function extractStockFields(
   input: { image: string; hint?: string },
 ): Promise<{ fields: StockScanFields; model?: string }> {
   if (!STOCK_SCAN_IMAGE.test(input.image)) {
-    throw forbidden('Format gambar tidak sah. Guna JPG, PNG atau WebP.');
+    throw forbidden('Invalid image format. Use JPG, PNG or WebP.');
   }
   const [apiKey, baseUrl, model] = await Promise.all([
     readSetting('ai.apiKey'),
@@ -306,7 +306,7 @@ export async function extractStockFields(
   ]);
   if (!apiKey) {
     throw forbidden(
-      'Kunci API AI belum ditetapkan. Hanya PRODUCER boleh menetapkannya dalam Admin.',
+      'The AI API key is not set. Only a PRODUCER can set it in Admin.',
     );
   }
   const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
@@ -347,7 +347,7 @@ export async function extractStockFields(
     });
   } catch {
     clearTimeout(timer);
-    throw forbidden('AI tidak dapat dihubungi. Semak sambungan dan tetapan AI.');
+    throw forbidden('The AI is unreachable. Check the connection and AI settings.');
   }
   clearTimeout(timer);
   const data = (await res.json().catch(() => null)) as {
@@ -357,13 +357,13 @@ export async function extractStockFields(
   if (!res.ok) {
     throw forbidden(
       data?.error?.message ??
-        `AI provider menolak gambar (${res.status}). Pastikan model AI menyokong gambar.`,
+        `The AI provider rejected the image (${res.status}). Make sure the AI model supports images.`,
     );
   }
   const content = data?.choices?.[0]?.message?.content ?? '';
   const parsed = parseJsonObject(content);
   if (!parsed) {
-    throw forbidden('AI tidak pulangkan data stok yang sah. Cuba ambil gambar lebih jelas.');
+    throw forbidden('The AI did not return valid stock data. Try a clearer photo.');
   }
   const rawDate = cleanText(parsed.stockDate, 20);
   const stockDate = rawDate && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;

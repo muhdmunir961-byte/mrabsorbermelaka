@@ -43,21 +43,21 @@ export async function upload(
 ): Promise<StoredDocument> {
   if (body.length !== metadata.sizeBytes) {
     throw validationFailed([
-      { path: 'sizeBytes', message: 'Saiz fail tidak sepadan dengan kandungan.' },
+      { path: 'sizeBytes', message: 'The file size does not match the contents.' },
     ]);
   }
 
   const sniffed = sniffMime(body);
   if (sniffed === null) {
     throw validationFailed([
-      { path: 'mimeType', message: 'Hanya JPEG, PNG, WebP atau PDF diterima.' },
+      { path: 'mimeType', message: 'Only JPEG, PNG, WebP or PDF files are accepted.' },
     ]);
   }
   if (sniffed !== metadata.mimeType) {
     throw validationFailed([
       {
         path: 'mimeType',
-        message: `Isi fail ialah ${sniffed}, bukan ${metadata.mimeType}.`,
+        message: `The file contents are ${sniffed}, not ${metadata.mimeType}.`,
       },
     ]);
   }
@@ -126,7 +126,7 @@ export async function removeDocument(user: SessionUser, documentId: string): Pro
   // request is evidence, and deleting it silently would hide the trail.
   const attached = await repo.findAttachedRequest(documentId);
   if (attached) {
-    throw forbidden('Dokumen ini digunakan oleh permohonan; tidak boleh dipadam');
+    throw forbidden('This document is attached to a request and cannot be deleted');
   }
 
   await storage.remove(row.storageKey);
@@ -142,7 +142,7 @@ export async function removeDocument(user: SessionUser, documentId: string): Pro
 /** Admin vault listing: metadata only, never file contents. */
 export async function listAll(user: SessionUser) {
   if (user.role !== 'ADMIN_HR' && user.role !== 'OWNER' && user.role !== 'PRODUCER') {
-    throw forbidden('Hanya admin/HR atau pemilik boleh lihat semua dokumen');
+    throw forbidden('Only admin/HR or the owner can view all documents');
   }
   const rows = await prisma.attachment.findMany({
     include: { employee: { select: { id: true, fullName: true, role: true } } },

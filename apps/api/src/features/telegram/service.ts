@@ -87,7 +87,7 @@ export async function sendTelegramTest(): Promise<{ ok: boolean }> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       chat_id: config.chatId,
-      text: 'MR Absorber HR: ujian sambungan Telegram berjaya.',
+      text: 'MR Absorber HR: Telegram connection test succeeded.',
     }),
   }).catch(() => null);
   return { ok: Boolean(res?.ok) };

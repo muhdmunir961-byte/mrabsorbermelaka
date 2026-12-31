@@ -122,7 +122,7 @@ export async function createInviteLink(
 export async function revokeInviteLink(user: SessionUser, id: string): Promise<{ id: string }> {
   if (!ADMIN_ROLES.includes(user.role)) throw forbidden();
   const row = await prisma.inviteLink.findUnique({ where: { id } });
-  if (!row) throw notFound('Pautan jemputan tidak dijumpai');
+  if (!row) throw notFound('Invite link not found');
   await prisma.inviteLink.update({ where: { id }, data: { revokedAt: new Date() } });
   await recordAudit({
     actor: user,

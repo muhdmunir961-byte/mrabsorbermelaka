@@ -16,8 +16,8 @@ import { analyseEnrollFace } from '../ai/service.js';
 /** A data URL carrying a JPEG or PNG, capped so a request cannot blow up memory. */
 export const FaceImage = z
   .string()
-  .max(4_000_000, 'Imej terlalu besar')
-  .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/, 'Format imej tidak sah');
+  .max(4_000_000, 'The image is too large')
+  .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/, 'Invalid image format');
 
 export const EnrollInput = z.object({ image: FaceImage }).strict();
 export type EnrollInput = z.infer<typeof EnrollInput>;

@@ -281,6 +281,9 @@ async function openAttendance(
     coverMode: isOtherBranch ? (input.coverMode ?? null) : null,
     faceImageEnc: input.method === 'FACE' && input.faceImage ? encryptField(input.faceImage) : null,
     deviceId,
+    clockInLat: input.latitude,
+    clockInLon: input.longitude,
+    clockInAccuracyM: Math.round(input.accuracy ?? 0),
   });
   await recordAudit({
     actor: user,
@@ -294,6 +297,9 @@ async function openAttendance(
       branch: targetBranch.code,
       coverMode: record.coverMode,
       distance,
+      lat: input.latitude,
+      lon: input.longitude,
+      accuracyM: Math.round(input.accuracy ?? 0),
     },
   });
 
@@ -323,13 +329,33 @@ export async function clockOut(user: SessionUser, input: ClockInInput, now = new
     ? await prisma.branch.findUnique({ where: { id: open.branchId } })
     : null;
   const shift = await shiftForBranch(branch?.code ?? 'MELAKA_UTAMA');
-  const record = await repo.close(open.id, now, overtimeMinutesFor(now, shift.end));
+  // How far the clock-out scan happened from the branch, and how long the shift ran.
+  const outDistance = branch
+    ? branchDistance(branch, input.latitude, input.longitude)
+    : null;
+  const workedMinutes = open.clockInAt
+    ? Math.max(0, Math.round((now.getTime() - open.clockInAt.getTime()) / 60_000))
+    : null;
+  const record = await repo.close(open.id, now, overtimeMinutesFor(now, shift.end), {
+    clockOutLat: input.latitude,
+    clockOutLon: input.longitude,
+    clockOutAccuracyM: Math.round(input.accuracy ?? 0),
+    clockOutDistanceM: outDistance,
+    workedMinutes,
+  });
   await recordAudit({
     actor: user,
     action: 'CLOCK_OUT',
     entityType: 'AttendanceRecord',
     entityId: record.id,
-    metadata: { overtimeMinutes: record.overtimeMinutes },
+    metadata: {
+      overtimeMinutes: record.overtimeMinutes,
+      workedMinutes,
+      distance: outDistance,
+      lat: input.latitude,
+      lon: input.longitude,
+      accuracyM: Math.round(input.accuracy ?? 0),
+    },
   });
   return { ...record, deviceId: null };
 }
@@ -379,6 +405,10 @@ export async function myRecordToday(user: SessionUser, now = new Date()) {
     clockOutAt: record.clockOutAt ? record.clockOutAt.toISOString() : null,
     lateMinutes: record.lateMinutes,
     geofenceDistanceM: record.geofenceDistanceM,
+    clockOutDistanceM: record.clockOutDistanceM,
+    clockInAccuracyM: record.clockInAccuracyM,
+    clockOutAccuracyM: record.clockOutAccuracyM,
+    workedMinutes: record.workedMinutes,
     overtimeMinutes: record.overtimeMinutes,
     coverMode: record.coverMode,
     branchCode: branch?.code ?? null,
@@ -416,7 +446,7 @@ export async function myClockContext(user: SessionUser) {
 /** HR/owner clears the bound device so the employee can register a new one. */
 export async function clearEmployeeDevice(actor: SessionUser, employeeId: string) {
   if (!['ADMIN_HR', 'OWNER', 'PRODUCER'].includes(actor.role)) {
-    throw forbidden('Hanya Admin/HR atau Pemilik boleh reset peranti');
+    throw forbidden('Only Admin/HR or the Owner can reset a device');
   }
   await repo.clearDevice(employeeId);
   await recordAudit({
@@ -503,6 +533,14 @@ export async function attendanceRecords(
     clockInAt: row.clockInAt ? row.clockInAt.toISOString() : null,
     clockOutAt: row.clockOutAt ? row.clockOutAt.toISOString() : null,
     geofenceDistanceM: row.geofenceDistanceM,
+    clockOutDistanceM: row.clockOutDistanceM,
+    clockInAccuracyM: row.clockInAccuracyM,
+    clockOutAccuracyM: row.clockOutAccuracyM,
+    clockInLat: row.clockInLat,
+    clockInLon: row.clockInLon,
+    clockOutLat: row.clockOutLat,
+    clockOutLon: row.clockOutLon,
+    workedMinutes: row.workedMinutes,
     lateMinutes: row.lateMinutes,
     overtimeMinutes: row.overtimeMinutes,
     coverMode: row.coverMode,

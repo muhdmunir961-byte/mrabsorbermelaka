@@ -70,13 +70,13 @@ export async function listJobs(branchCode?: string): Promise<JobCard[]> {
 
 export async function createJob(user: SessionUser, input: JobCreateInput): Promise<JobCard> {
   if (!MANAGER_ROLES.includes(user.role))
-    throw forbidden('Hanya pengurus atau admin boleh cipta job');
+    throw forbidden('Only a manager or admin can create a job');
   const [branch, service] = await Promise.all([
     prisma.branch.findUnique({ where: { code: input.branchCode } }),
     prisma.serviceType.findUnique({ where: { id: input.serviceTypeId } }),
   ]);
-  if (!branch) throw notFound('Cawangan tidak dijumpai');
-  if (!service) throw notFound('Jenis servis tidak dijumpai');
+  if (!branch) throw notFound('Branch not found');
+  if (!service) throw notFound('Service type not found');
 
   const plate = input.plateNumber.toUpperCase().replace(/\s+/g, ' ').trim();
   const existingVehicle = await prisma.vehicle.findUnique({ where: { plateNumber: plate } });
@@ -128,11 +128,11 @@ export async function assignJob(
   input: JobAssignInput,
 ): Promise<JobCard> {
   if (!MANAGER_ROLES.includes(user.role))
-    throw forbidden('Hanya pengurus atau admin boleh agih job');
+    throw forbidden('Only a manager or admin can assign a job');
   const job = await repo.findById(jobId);
   if (!job) throw notFound('That job does not exist');
   if (job.status === 'COMPLETED' || job.status === 'CANCELLED') {
-    throw conflict('Job yang dah siap atau dibatalkan tidak boleh diagih semula');
+    throw conflict('A completed or cancelled job cannot be reassigned');
   }
   const updated = await repo.update(jobId, {
     assigneeId: input.assigneeId,
@@ -232,15 +232,15 @@ export async function updateJob(
   input: JobUpdateInput,
 ): Promise<JobCard> {
   if (!MANAGER_ROLES.includes(user.role))
-    throw forbidden('Hanya pengurus atau admin boleh ubah job');
+    throw forbidden('Only a manager or admin can edit a job');
   const job = await repo.findById(jobId);
   if (!job) throw notFound('That job does not exist');
   if (job.status === 'COMPLETED' || job.status === 'CANCELLED') {
-    throw conflict('Job yang dah siap atau dibatalkan tidak boleh diedit');
+    throw conflict('A completed or cancelled job cannot be edited');
   }
   if (input.serviceTypeId) {
     const svc = await prisma.serviceType.findUnique({ where: { id: input.serviceTypeId } });
-    if (!svc) throw notFound('Jenis servis tidak dijumpai');
+    if (!svc) throw notFound('Service type not found');
   }
   // Update customer/vehicle when provided
   if (input.customerName !== undefined || input.customerPhone !== undefined) {
@@ -258,7 +258,7 @@ export async function updateJob(
       : job.vehicle.plateNumber;
     const clash = await prisma.vehicle.findUnique({ where: { plateNumber: plate } });
     if (clash && clash.id !== job.vehicleId)
-      throw conflict('Nombor plat itu sudah digunakan oleh kenderaan lain');
+      throw conflict('That plate number is already used by another vehicle');
     await prisma.vehicle.update({
       where: { id: job.vehicleId },
       data: {

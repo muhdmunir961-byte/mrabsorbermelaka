@@ -105,8 +105,8 @@ export async function ensureRatingTokenForJob(
 
 export async function issueRatingToken(user: SessionUser, jobId: string, input: RatingTokenInput) {
   const job = await prisma.job.findUnique({ where: { id: jobId } });
-  if (!job) throw notFound('Job tidak dijumpai');
-  if (job.status !== 'COMPLETED') throw conflict('QR rating hanya untuk job yang sudah siap');
+  if (!job) throw notFound('Job not found');
+  if (job.status !== 'COMPLETED') throw conflict('A rating QR is only available for completed jobs');
 
   await prisma.ratingToken.updateMany({
     where: { jobId, state: 'ACTIVE' },
@@ -153,7 +153,7 @@ export async function listRatingTokens() {
 
 export async function revokeRatingToken(user: SessionUser, tokenId: string) {
   const row = await prisma.ratingToken.findUnique({ where: { id: tokenId } });
-  if (!row) throw notFound('Token rating tidak dijumpai');
+  if (!row) throw notFound('Rating token not found');
   await prisma.ratingToken.update({ where: { id: tokenId }, data: { state: 'REVOKED' } });
   await recordAudit({
     actor: user,
@@ -170,7 +170,7 @@ export async function getPublicToken(rawToken: string) {
     where: { tokenHash: hashToken(rawToken) },
     include: withJob,
   });
-  if (!row) throw notFound('Pautan rating tidak dijumpai');
+  if (!row) throw notFound('Rating link not found');
   const now = Date.now();
   const effectiveState =
     row.state === 'ACTIVE' && row.expiresAt.getTime() <= now ? 'EXPIRED' : row.state;
@@ -198,11 +198,11 @@ export async function submitRating(rawToken: string, input: RatingSubmitInput) {
     where: { tokenHash: hashToken(rawToken) },
     include: withJob,
   });
-  if (!row) throw notFound('Pautan rating tidak dijumpai');
-  if (row.state !== 'ACTIVE') throw conflict('Pautan rating ini tidak lagi aktif');
+  if (!row) throw notFound('Rating link not found');
+  if (row.state !== 'ACTIVE') throw conflict('This rating link is no longer active');
   if (row.expiresAt.getTime() <= Date.now()) {
     await prisma.ratingToken.update({ where: { id: row.id }, data: { state: 'EXPIRED' } });
-    throw conflict('Pautan rating sudah tamat tempoh');
+    throw conflict('This rating link has expired');
   }
 
   const created = await prisma.$transaction(async (tx) => {
@@ -210,7 +210,7 @@ export async function submitRating(rawToken: string, input: RatingSubmitInput) {
       where: { id: row.id, state: 'ACTIVE' },
       data: { state: 'USED' },
     });
-    if (updated.count === 0) throw conflict('Pautan rating ini sudah digunakan');
+    if (updated.count === 0) throw conflict('This rating link has already been used');
     return tx.customerRating.create({
       data: {
         jobId: row.jobId,
@@ -270,10 +270,10 @@ export async function submitRating(rawToken: string, input: RatingSubmitInput) {
     if (row.job.assigneeId) recipients.add(row.job.assigneeId);
     await notifyEmployees([...recipients], {
       kind: 'LOW_RATING',
-      title: `Rating ${input.overallScore} bintang · ${row.job.vehicle.plateNumber}`,
+      title: `Rating ${input.overallScore} stars · ${row.job.vehicle.plateNumber}`,
       body: input.comment
         ? `Pelanggan: ${input.comment.slice(0, 160)}`
-        : 'Pelanggan beri rating rendah. Sila hubungi pelanggan.',
+        : 'A customer left a low rating. Please contact the customer.',
     });
   }
 
@@ -365,7 +365,7 @@ export async function markRatingFollowUp(
   input: RatingFollowUpInput,
 ) {
   const existing = await prisma.customerRating.findUnique({ where: { id: ratingId } });
-  if (!existing) throw notFound('Rating tidak dijumpai');
+  if (!existing) throw notFound('Rating not found');
   const updated = await prisma.customerRating.update({
     where: { id: ratingId },
     data: { contactedAt: new Date(), followUpNote: input.note ?? null },
