@@ -3,6 +3,8 @@ import { decryptField, encryptField } from '../../crypto/field.js';
 import { prisma } from '../../db.js';
 import { forbidden } from '../../errors.js';
 import { recordAudit } from '../audit/service.js';
+import { leaveEntitlementFor } from './leave-quota.js';
+import { syncServiceCatalog } from './service-catalog.js';
 
 const MANAGER_ROLES: readonly string[] = ['FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER'];
 const OWNER_ROLES: readonly string[] = ['ADMIN_HR', 'OWNER', 'PRODUCER'];
@@ -80,6 +82,20 @@ export async function setSetting(user: SessionUser, key: string, value: string) 
     update: { value: stored },
     create: { key, value: stored },
   });
+  let applied: Record<string, unknown> | undefined;
+  if (key === 'company.annualLeave') {
+    // Quota is the single source of truth: every employee and this year's
+    // balance follow it the moment admin changes the number.
+    const days = Math.max(0, Math.min(120, Math.round(Number(value))));
+    if (Number.isFinite(days)) {
+      applied = await leaveEntitlementFor(days);
+    }
+  }
+  if (key === 'stock.services') {
+    // The job form and the stock form share one service catalogue, so the list
+    // admin saves here is what jobs and stock items can pick from.
+    applied = await syncServiceCatalog(value);
+  }
   if (isSecretKey(key) && key.toLowerCase() === 'ai.apikey') {
     await prisma.appSetting.upsert({
       where: { key: 'ai.configured' },
@@ -98,6 +114,7 @@ export async function setSetting(user: SessionUser, key: string, value: string) 
     key: row.key,
     value: isSecretKey(key) ? mask(value) : row.value,
     updatedAt: row.updatedAt.toISOString(),
+    ...(applied ? { applied } : {}),
   };
 }
 

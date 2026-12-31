@@ -25,6 +25,7 @@ export const EmployeeSummary = z.object({
   avatarUrl: z.string().nullable(),
   phone: MalaysianPhone.optional(),
   email: z.email().nullable().optional(),
+  leaveEntitlementDays: z.number().int().min(0).max(120).optional(),
 });
 export type EmployeeSummary = z.infer<typeof EmployeeSummary>;
 

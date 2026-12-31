@@ -20,6 +20,7 @@ import { conflict, forbidden, notFound, validationFailed } from '../../errors.js
 import { employeeRepository as repo } from './repository.js';
 import { prisma } from '../../db.js';
 import { recordAudit } from '../audit/service.js';
+import { readAnnualLeaveQuota } from '../settings/leave-quota.js';
 
 export async function listDirectory(query: EmployeeDirectoryQuery): Promise<Page<EmployeeSummary>> {
   const { total, rows } = await repo.list(query);
@@ -33,6 +34,7 @@ export async function listDirectory(query: EmployeeDirectoryQuery): Promise<Page
       avatarUrl: row.avatarUrl,
       phone: row.phone,
       email: row.email,
+      leaveEntitlementDays: row.leaveEntitlementDays,
     })),
     page: query.page,
     pageSize: query.pageSize,
@@ -81,6 +83,7 @@ export async function getProfile(
 
   return {
     id: employee.id,
+    leaveEntitlementDays: employee.leaveEntitlementDays,
     fullName: employee.fullName,
     role: RoleSchema.parse(employee.role),
     branchCode: BranchCode.parse(employee.branch.code),
@@ -298,6 +301,7 @@ export async function createEmployee(
     );
   }
 
+  const quota = await readAnnualLeaveQuota();
   const created = await repo.create({
     fullName: name,
     phone,
@@ -314,6 +318,12 @@ export async function createEmployee(
     emergencyContactPhoneEnc: encryptField(phone),
     baseSalaryEnc: encryptSen(0),
     hourlyRateEnc: encryptSen(0),
+  });
+  await prisma.employee.update({ where: { id: created.id }, data: { leaveEntitlementDays: quota } });
+  await prisma.leaveBalance.upsert({
+    where: { employeeId_year: { employeeId: created.id, year: new Date().getFullYear() } },
+    update: { entitlementDays: quota },
+    create: { employeeId: created.id, year: new Date().getFullYear(), entitlementDays: quota },
   });
   await recordAudit({
     actor,
@@ -407,6 +417,7 @@ export async function updateEmployeeAdmin(
     role?: 'STAFF' | 'FOREMAN' | 'ADMIN_HR' | 'OWNER' | 'PRODUCER';
     branchCode?: 'MELAKA_UTAMA' | 'SUNGAI_UDANG';
     status?: 'ACTIVE' | 'INVITED' | 'SUSPENDED' | 'TERMINATED';
+    leaveEntitlementDays?: number;
   },
 ) {
   const current = await repo.findStatus(employeeId);
@@ -453,6 +464,9 @@ export async function updateEmployeeAdmin(
       ...(input.role ? { role: input.role } : {}),
       ...(branchId ? { branchId } : {}),
       ...(input.status ? { status: input.status } : {}),
+      ...(input.leaveEntitlementDays !== undefined
+        ? { leaveEntitlementDays: input.leaveEntitlementDays }
+        : {}),
     },
     select: {
       id: true,
@@ -464,6 +478,14 @@ export async function updateEmployeeAdmin(
       branch: { select: { code: true } },
     },
   });
+  if (input.leaveEntitlementDays !== undefined) {
+    const year = new Date().getFullYear();
+    await prisma.leaveBalance.upsert({
+      where: { employeeId_year: { employeeId, year } },
+      update: { entitlementDays: input.leaveEntitlementDays },
+      create: { employeeId, year, entitlementDays: input.leaveEntitlementDays },
+    });
+  }
   // Security: deactivation/termination or role change must immediately end
   // existing sessions, not wait up to 12 hours for the token to expire.
   if (input.status && input.status !== 'ACTIVE' && input.status !== 'INVITED') {

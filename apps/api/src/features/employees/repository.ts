@@ -9,6 +9,7 @@ const summarySelect = {
   avatarUrl: true,
   phone: true,
   email: true,
+  leaveEntitlementDays: true,
   branch: { select: { code: true } },
 } as const;
 
@@ -196,7 +197,7 @@ export const employeeRepository = {
     hourlyRateEnc: string;
   }) {
     return prisma.employee.create({
-      data: { ...data, status: data.status ?? 'ACTIVE', leaveEntitlementDays: 21 },
+      data: { ...data, status: data.status ?? 'ACTIVE', leaveEntitlementDays: 21 }, // overwritten by createEmployee with the Settings quota
       select: { id: true, fullName: true, phone: true, email: true, role: true },
     });
   },

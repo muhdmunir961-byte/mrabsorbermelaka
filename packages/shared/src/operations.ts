@@ -227,6 +227,7 @@ export const EmployeeAdminUpdateInput = z
     role: z.enum(['STAFF', 'FOREMAN', 'ADMIN_HR', 'OWNER', 'PRODUCER']).optional(),
     branchCode: BranchCode.optional(),
     status: z.enum(['ACTIVE', 'INVITED', 'SUSPENDED', 'TERMINATED']).optional(),
+    leaveEntitlementDays: z.number().int().min(0).max(120).optional(),
   })
   .strict();
 export type EmployeeAdminUpdateInput = z.infer<typeof EmployeeAdminUpdateInput>;
