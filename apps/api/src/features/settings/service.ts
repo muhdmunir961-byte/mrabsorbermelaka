@@ -112,6 +112,9 @@ export async function setSetting(user: SessionUser, key: string, value: string) 
     // admin saves here is what jobs and stock items can pick from.
     applied = await syncServiceCatalog(value);
   }
+  if (key === 'stock.positions' || key === 'stock.suppliers') {
+    applied = { total: value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean).length };
+  }
   if (isSecretKey(key) && key.toLowerCase() === 'ai.apikey') {
     await prisma.appSetting.upsert({
       where: { key: 'ai.configured' },
