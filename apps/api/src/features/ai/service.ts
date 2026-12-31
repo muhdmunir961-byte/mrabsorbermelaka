@@ -444,6 +444,115 @@ export async function extractStockFields(
   return { fields, model: model ?? DEFAULT_MODEL };
 }
 
+/**
+ * Batch stock scan: several part/label photos at once (or one photo of several
+ * items). The vision model returns one JSON array so the add-stock form can
+ * create every item in a single save.
+ */
+export async function extractStockFieldsBatch(
+  _user: SessionUser,
+  input: { images: string[]; hint?: string },
+): Promise<{ items: StockScanFields[]; model?: string }> {
+  if (!input.images.length) throw forbidden('Add at least one photo.');
+  if (input.images.some((img) => !STOCK_SCAN_IMAGE.test(img))) {
+    throw forbidden('Invalid image format. Use JPG, PNG or WebP.');
+  }
+  const [apiKey, baseUrl, model] = await Promise.all([
+    readSetting('ai.apiKey'),
+    readSetting('ai.baseUrl'),
+    readSetting('ai.model'),
+  ]);
+  if (!apiKey) {
+    throw forbidden('The AI API key is not set. Only a PRODUCER can set it in Admin.');
+  }
+  const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
+  const system =
+    'Anda pembantu inventori bengkel kereta MR Absorber Melaka. Anda membaca SATU ATAU LEBIH gambar label kotak/part/stok dan pulangkan HANYA satu array JSON sah (tiada teks lain, tiada markdown). ' +
+    'Setiap elemen array ialah satu item: ' +
+    '{name, sku, unit, batchNo, seriesNo, stockDate, vehiclePlate, partPosition, supplierName, serviceName, minLevel}. ' +
+    'batchNo ialah NOMBOR BATCH/LOT — baca digit/aksara dengan tepat, jangan reka. ' +
+    'Jika satu gambar mengandungi beberapa item, pulangkan setiap satu sebagai elemen berasingan. ' +
+    'Jika sesuatu medan tiada, letak null. unit: set/pcs/pair/unit. partPosition: FRT/RR/FL/FR/RL atau Other. minLevel integer 0 jika tiada.';
+  const userText =
+    'Baca ' + input.images.length + ' gambar ini dan pulangkan array JSON setiap item stok.' +
+    (input.hint ? ` Petunjuk pekerja: ${input.hint.slice(0, 200)}` : '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60_000);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model ?? DEFAULT_MODEL,
+        temperature: 0.1,
+        max_tokens: 1600,
+        messages: [
+          { role: 'system', content: system },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: userText },
+              ...input.images.map((image) => ({ type: 'image_url', image_url: { url: image } })),
+            ],
+          },
+        ],
+      }),
+    });
+  } catch {
+    clearTimeout(timer);
+    throw forbidden('The AI is unreachable. Check the connection and AI settings.');
+  }
+  clearTimeout(timer);
+  const data = (await res.json().catch(() => null)) as {
+    choices?: { message?: { content?: string } }[];
+    error?: { message?: string };
+  } | null;
+  if (!res.ok) {
+    throw forbidden(
+      data?.error?.message ??
+        `The AI provider rejected the images (${res.status}). Make sure the AI model supports images.`,
+    );
+  }
+  const content = data?.choices?.[0]?.message?.content ?? '';
+  const toFields = (raw: Record<string, unknown>): StockScanFields => {
+    const rawDate = cleanText(raw.stockDate, 20);
+    const stockDate = rawDate && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : null;
+    const rawMin = Number(raw.minLevel);
+    return {
+      name: cleanText(raw.name, 120),
+      sku: cleanText(raw.sku, 40),
+      unit: cleanText(raw.unit, 20),
+      batchNo: cleanText(raw.batchNo ?? raw.batch ?? raw.lot, 60),
+      seriesNo: cleanText(raw.seriesNo ?? raw.series, 60),
+      stockDate,
+      vehiclePlate: cleanText(raw.vehiclePlate ?? raw.plate, 20),
+      partPosition: cleanText(raw.partPosition, 20),
+      supplierName: cleanText(raw.supplierName ?? raw.supplier ?? raw.brand, 120),
+      serviceName: cleanText(raw.serviceName ?? raw.service, 120),
+      minLevel: Number.isFinite(rawMin) && rawMin >= 0 ? Math.min(100000, Math.round(rawMin)) : null,
+    };
+  };
+  let list: Record<string, unknown>[] = [];
+  const arrStart = content.indexOf('[');
+  const arrEnd = content.lastIndexOf(']');
+  if (arrStart >= 0 && arrEnd > arrStart) {
+    try {
+      const parsed = JSON.parse(content.slice(arrStart, arrEnd + 1));
+      if (Array.isArray(parsed)) list = parsed.filter((x) => x && typeof x === 'object');
+    } catch {
+      list = [];
+    }
+  }
+  if (!list.length) {
+    const single = parseJsonObject(content);
+    if (single) list = [single];
+  }
+  if (!list.length) throw forbidden('The AI did not return valid stock data. Try clearer photos.');
+  return { items: list.slice(0, 40).map(toFields), model: model ?? DEFAULT_MODEL };
+}
+
 const FACE_VERIFY_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export interface AiFaceVerdict {

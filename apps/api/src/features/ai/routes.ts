@@ -7,6 +7,7 @@ import { actionsForRole, runAiAction } from './actions.js';
 import {
   aiChat,
   extractStockFields,
+  extractStockFieldsBatch,
   getAiConfig,
   listAiModels,
   liveContext,
@@ -98,6 +99,25 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
         request.body,
       );
       return extractStockFields(user, input);
+    },
+  );
+
+  // Batch scan: several photos -> array of stock fields (multi-item add form).
+  app.post(
+    '/stock-scan-batch',
+    { bodyLimit: 18_000_000, config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = await currentUser(request);
+      const input = parseInput(
+        z
+          .object({
+            images: z.array(z.string().max(4_000_000)).min(1).max(8),
+            hint: z.string().trim().max(200).optional(),
+          })
+          .strict(),
+        request.body,
+      );
+      return extractStockFieldsBatch(user, input);
     },
   );
 
