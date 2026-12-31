@@ -99,15 +99,28 @@ export async function clockIn(user: SessionUser, input: ClockInInput, now = new 
   if (input.method === 'MANUAL') {
     throw forbidden('Manual attendance must be recorded by a foreman');
   }
-  if (input.method !== 'FACE') {
+  if (input.method === 'PIN') {
+    // PIN is not proof of presence at the workshop: face scan or the phone's
+    // own Face ID / fingerprint passkey are the only accepted clock methods.
     throw validationFailed(
       [
         {
           path: 'method',
-          message: 'Clock-in requires a face scan. Enrol your face first, then scan it to mark attendance.',
+          message: 'Clock-in requires a face scan or your device passkey (Face ID / fingerprint).',
         },
       ],
-      'Face scan required',
+      'Face scan or passkey required',
+    );
+  }
+  if (input.method !== 'FACE' && input.method !== 'BIOMETRIC') {
+    throw validationFailed(
+      [
+        {
+          path: 'method',
+          message: 'Clock-in requires a face scan or your device passkey (Face ID / fingerprint).',
+        },
+      ],
+      'Face scan or passkey required',
     );
   }
 
