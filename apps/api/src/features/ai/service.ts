@@ -467,6 +467,79 @@ export async function verifyFaceWithAi(
   }
 }
 
+export interface AiEnrollVerdict {
+  isFace: boolean;
+  quality: 'GOOD' | 'POOR';
+  confidence: number;
+  reason: string;
+}
+
+/**
+ * Mandatory AI face analysis at enrolment: the vision model must confirm the
+ * photo is one clear, uncropped, well-lit human face before the descriptor is
+ * saved. Never throws — returns null when the model cannot be reached.
+ */
+export async function analyseEnrollFace(image: string): Promise<AiEnrollVerdict | null> {
+  if (!FACE_VERIFY_IMAGE.test(image)) return null;
+  const [apiKey, baseUrl, model] = await Promise.all([
+    readSetting('ai.apiKey'),
+    readSetting('ai.baseUrl'),
+    readSetting('ai.model'),
+  ]);
+  if (!apiKey) return null;
+  const url = `${(baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')}/chat/completions`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: model ?? DEFAULT_MODEL,
+        temperature: 0,
+        max_tokens: 200,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are a face-enrolment checker for an HR attendance system. ' +
+              'Return ONLY one JSON object, no markdown: {"isFace":true|false,"quality":"GOOD|POOR","confidence":0-100,"reason":"short English reason"}. ' +
+              'isFace is true only when the image shows exactly one clear, uncropped human face: whole head, chin and forehead inside the frame, eyes open, well lit, not blurred, not a photo of a screen, not a drawing. ' +
+              'A cut-off face, blur, darkness, extra people, or a photo of a screen means isFace=false. ' +
+              'quality is POOR when isFace is false or the face is partially obstructed or unreadable; confidence is how sure you are of your verdict.',
+          },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Enrolment selfie. Is this one clear, uncropped, well-lit human face?' },
+              { type: 'image_url', image_url: { url: image } },
+            ],
+          },
+        ],
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      choices?: { message?: { content?: string } }[];
+    } | null;
+    const parsed = parseJsonObject(data?.choices?.[0]?.message?.content ?? '');
+    if (!parsed) return null;
+    const conf = Number(parsed.confidence);
+    const confidence = Number.isFinite(conf) ? Math.max(0, Math.min(100, Math.round(conf))) : 0;
+    const isFace = parsed.isFace === true;
+    return {
+      isFace,
+      quality: parsed.quality === 'GOOD' && isFace ? 'GOOD' : 'POOR',
+      confidence,
+      reason: cleanText(parsed.reason, 160) ?? '',
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface ReviewAnalysis {
   sentiment: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
   tags: string[];

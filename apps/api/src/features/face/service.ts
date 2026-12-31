@@ -11,6 +11,7 @@ import {
 } from '../../face/matcher.js';
 import { faceRepository as repo } from './repository.js';
 import { recordAudit } from '../audit/service.js';
+import { analyseEnrollFace } from '../ai/service.js';
 
 /** A data URL carrying a JPEG or PNG, capped so a request cannot blow up memory. */
 export const FaceImage = z
@@ -186,6 +187,32 @@ export async function enroll(user: SessionUser, input: EnrollInput): Promise<Enr
     throw validationFailed([{ path: 'image', message: oval.message }]);
   }
 
+  // Mandatory AI face analysis: the vision model must confirm this is one clear,
+  // uncropped, well-lit human face. No verdict = no enrolment.
+  const ai = await analyseEnrollFace(input.image).catch(() => null);
+  if (!ai) {
+    throw validationFailed(
+      [
+        {
+          path: 'image',
+          message: 'AI face analysis did not answer. Check the connection and try again.',
+        },
+      ],
+      'AI face analysis required',
+    );
+  }
+  if (!ai.isFace || ai.quality !== 'GOOD') {
+    throw validationFailed(
+      [
+        {
+          path: 'image',
+          message: `Face not accepted${ai.reason ? `: ${ai.reason}` : ''}. Keep the whole face in frame in good light.`,
+        },
+      ],
+      'Face not accepted by AI check',
+    );
+  }
+
   // Store the encrypted 128-d face structure (descriptor) and the encrypted
   // reference photo. Verification only decrypts the descriptor; the raw photo
   // is never sent back to the browser.
@@ -206,6 +233,7 @@ export async function enroll(user: SessionUser, input: EnrollInput): Promise<Enr
     action: 'FACE_ENROLLED',
     entityType: 'FaceEnrollment',
     entityId: user.employeeId,
+    metadata: { aiVerdict: 'GOOD', aiConfidence: ai.confidence },
   });
 
   return status(user);

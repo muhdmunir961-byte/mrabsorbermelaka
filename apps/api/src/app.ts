@@ -26,6 +26,7 @@ import { notificationRoutes } from './features/notifications/routes.js';
 import { authRoutes } from './features/auth/routes.js';
 import { documentRoutes } from './features/documents/routes.js';
 import { faceRoutes } from './features/face/routes.js';
+import { inviteRoutes } from './features/invites/routes.js';
 import { attendanceRoutes } from './features/attendance/routes.js';
 import { employeeRoutes } from './features/employees/routes.js';
 import { exportRoutes } from './features/exports/routes.js';
@@ -217,6 +218,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(analyticsRoutes, { prefix: '/analytics' });
       await scope.register(documentRoutes, { prefix: '/documents' });
       await scope.register(faceRoutes, { prefix: '/face' });
+      await scope.register(inviteRoutes, { prefix: '/invites' });
       await scope.register(notificationRoutes);
       await scope.register(auditRoutes, { prefix: '/audit' });
       await scope.register(branchRoutes, { prefix: '/branches' });

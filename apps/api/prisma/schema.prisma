@@ -57,6 +57,10 @@ model Employee {
   /// Device bound to this employee for clock-in authorisation (null = none yet).
   authorizedDeviceId       String?
   deviceName               String?
+  /// Invite link this account signed up through (null = seeded/HR-created).
+  inviteId                 String?
+  /// Null while an invited employee still has to pick their own role.
+  roleChosenAt             DateTime?
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
@@ -108,6 +112,24 @@ model Session {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
+  @@index([expiresAt])
+}
+
+/// A one-time sign-up link: the holder signs in with Google, picks their own
+/// role, sets a PIN and enrols their face. Nothing else is pre-filled by HR.
+model InviteLink {
+  id          String    @id @default(uuid())
+  token       String    @unique
+  label       String?
+  roleChoices String
+  branchCode  String
+  maxUses     Int       @default(1)
+  usedCount   Int       @default(0)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
   @@index([expiresAt])
 }
 

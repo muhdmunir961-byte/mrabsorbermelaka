@@ -6,7 +6,7 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { PinSetupInput } from '@mr/shared';
+import { PinSetupInput, Role } from '@mr/shared';
 import { currentUser } from '../../auth/guard.js';
 import {
   SESSION_COOKIE,
@@ -22,7 +22,14 @@ import { env } from '../../env.js';
 import { prisma } from '../../db.js';
 import { AppError } from '../../errors.js';
 import { parseInput } from '../../validate.js';
-import { loginWithGoogle, pinState, setClockPin, verifyAccountPin } from './service.js';
+import {
+  chooseRole,
+  loginWithGoogle,
+  pinState,
+  roleChoiceState,
+  setClockPin,
+  verifyAccountPin,
+} from './service.js';
 
 const STATE_COOKIE = 'mr_oauth_state';
 const STATE_TTL_SECONDS = 10 * 60;
@@ -33,6 +40,7 @@ const OAuthState = z
     nonce: z.string().min(8),
     mode: z.enum(['employee', 'customer']).optional(),
     next: z.string().max(200).optional(),
+    invite: z.string().max(120).optional(),
   })
   .strict();
 
@@ -61,10 +69,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       requireGoogleConfig();
       const state = randomBytes(32).toString('base64url');
       const nonce = randomBytes(16).toString('base64url');
-      const query = (request.query ?? {}) as { mode?: string; next?: string };
+      const query = (request.query ?? {}) as { mode?: string; next?: string; invite?: string };
       const mode = query.mode === 'customer' ? 'customer' : 'employee';
       const next = typeof query.next === 'string' ? query.next : undefined;
-      reply.setCookie(STATE_COOKIE, JSON.stringify({ state, nonce, mode, next }), {
+      const invite = typeof query.invite === 'string' ? query.invite.slice(0, 120) : undefined;
+      reply.setCookie(STATE_COOKIE, JSON.stringify({ state, nonce, mode, next, invite }), {
         httpOnly: true,
         ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
         sameSite: 'lax',
@@ -140,7 +149,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           base.startsWith('http') ? target.toString() : `${target.pathname}${target.search}`,
         );
       }
-      const user = await loginWithGoogle(identity);
+      const user = await loginWithGoogle(identity, saved.invite ?? null);
       const token = await createSession(
         { employeeId: user.employeeId, role: user.role, fullName: user.fullName },
         { ip: request.ip, userAgent: request.headers['user-agent'] },
@@ -245,6 +254,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       where: { id: user.employeeId },
       select: { avatarUrl: true, email: true, branch: { select: { code: true } } },
     });
+    const roleState = await roleChoiceState(user);
     return {
       employeeId: user.employeeId,
       role: user.role,
@@ -252,7 +262,27 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       email: row?.email ?? null,
       branchCode: row?.branch?.code ?? user.branchCode ?? null,
       avatarUrl: row?.avatarUrl ?? null,
+      needsRole: roleState.needsRole,
+      roleChoices: roleState.roleChoices,
     };
+  });
+
+  /** Self-select the role offered by the invite link (once only). */
+  app.post('/role', async (request, reply) => {
+    const user = await currentUser(request);
+    const { role } = parseInput(
+      z.object({ role: z.string().min(2).max(20) }).strict(),
+      request.body,
+    );
+    const result = await chooseRole(user, role);
+    // The role lives in the signed session token, so rotate it after the change.
+    const token = await createSession(
+      { employeeId: user.employeeId, role: Role.parse(result.role), fullName: user.fullName },
+      { ip: request.ip, userAgent: request.headers['user-agent'] },
+    );
+    await revokeSession(user.sessionId);
+    reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions);
+    return reply.code(200).send({ role: result.role });
   });
 
   /** Whether a clock-in PIN exists, so the UI can ask for one when it does not. */
