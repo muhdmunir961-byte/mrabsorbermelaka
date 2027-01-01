@@ -158,6 +158,15 @@ async function authorizeClock(
 ): Promise<{ deviceId: string; ai: { confidence: number; reason: string; same: boolean | null } | null }> {
   let credentialId: string | null = null;
   let aiVerdict: { confidence: number; reason: string; same: boolean | null } | null = null;
+  // A face on file is mandatory before any clock action, passkey included.
+  const enrollment = await faceRepository.find(employee.id);
+  if (!enrollment) {
+    throw validationFailed(
+      [{ path: 'method', message: 'Your face is not enrolled yet. Enrol your face first.' }],
+      'Face enrolment required',
+    );
+  }
+
   if (input.passkeyResponse) {
     const verified = await verifyBiometricForClockIn(user, input.passkeyResponse);
     if (!verified.credentialId) throw unauthenticated('Invalid passkey');
@@ -172,13 +181,6 @@ async function authorizeClock(
       throw unauthenticated('That PIN is not valid');
     }
   } else if (input.method === 'FACE') {
-    const enrollment = await faceRepository.find(employee.id);
-    if (!enrollment) {
-      throw validationFailed(
-        [{ path: 'method', message: 'Your face is not enrolled yet. Enrol your face first.' }],
-        'Face enrolment required',
-      );
-    }
     // The face must sit inside the oval guide before the descriptor is compared.
     const image = input.faceImage ?? '';
     const described = await describeFace(image);
@@ -239,7 +241,15 @@ async function authorizeClock(
       );
     }
     aiVerdict = { confidence: ai.confidence, reason: ai.reason, same: matched && ai.same ? true : ai.same };
-    if (!matched && ai.same && ai.confidence >= 70) matched = true;
+    // The vision model is the final authority on who is in the picture: a screen
+    // photo, a different person or an unreadable face is refused even when the
+    // 128-d descriptor is close.
+    if (!ai.same) {
+      throw unauthenticated(
+        `Face did not match your enrolled face${ai.reason ? `: ${ai.reason}` : ''}. Try again or enrol your face again.`,
+      );
+    }
+    if (!matched && ai.confidence >= 70) matched = true;
     if (!matched) {
       throw unauthenticated('Face did not match. Try again or enrol your face again.');
     }
