@@ -7,12 +7,29 @@ import type { FastifyPluginAsync } from 'fastify';
 import { currentUser } from '../../auth/guard.js';
 import { parseInput } from '../../validate.js';
 import { CheckInput, EnrollInput, VerifyInput, checkFace, enroll, status, unenroll, verify } from './service.js';
+import { issueChallenge, LIVENESS_COPY } from './liveness.js';
 
 export const faceRoutes: FastifyPluginAsync = async (app) => {
   app.get('/status', async (request) => {
     const user = await currentUser(request);
     return status(user);
   });
+
+  // Random liveness prompt for the next face capture (single use, 90 s TTL).
+  app.post(
+    '/liveness',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = await currentUser(request);
+      const challenge = issueChallenge(user.employeeId);
+      return {
+        challengeId: challenge.id,
+        action: challenge.action,
+        prompt: LIVENESS_COPY[challenge.action],
+        expiresAt: new Date(challenge.expiresAt).toISOString(),
+      };
+    },
+  );
 
   // Matching is CPU-heavy, so both write paths are rate limited per route.
   app.post(

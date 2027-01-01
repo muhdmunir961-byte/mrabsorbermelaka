@@ -2,7 +2,8 @@ import type { AttendanceState, ClockInInput } from '@mr/shared';
 import type { SessionUser } from '../../auth/session.js';
 import { conflict, forbidden, notFound, unauthenticated, validationFailed } from '../../errors.js';
 import { verifyPin } from '../../auth/pin.js';
-import { describeFace, matchEnrollment } from '../../face/matcher.js';
+import { describeFace, faceLandmarks, matchEnrollment } from '../../face/matcher.js';
+import { consumeChallenge, satisfiesAction } from '../face/liveness.js';
 import { verifyFaceWithAi } from '../ai/service.js';
 import { checkOval } from '../face/service.js';
 import { faceRepository } from '../face/repository.js';
@@ -187,6 +188,36 @@ async function authorizeClock(
     const oval = checkOval(described);
     if (!oval.ok) {
       throw validationFailed([{ path: 'faceImage', message: oval.message }], 'Face not in oval');
+    }
+    // Liveness: the capture must satisfy the single-use challenge that was
+    // issued for this employee a moment ago. A still photo of a face cannot
+    // blink, turn or open its mouth, so a printed selfie / screen grab fails.
+    const liveness = consumeChallenge(input.livenessId, employee.id);
+    if (!liveness.ok) {
+      throw validationFailed(
+        [
+          {
+            path: 'livenessId',
+            message:
+              liveness.reason === 'wrong_user'
+                ? 'Liveness check belongs to another employee.'
+                : 'Liveness check expired or was already used. Try again.',
+          },
+        ],
+        'Liveness check required',
+      );
+    }
+    const landmarks = await faceLandmarks(image);
+    if (!satisfiesAction(liveness.action, landmarks)) {
+      throw validationFailed(
+        [
+          {
+            path: 'livenessId',
+            message: 'Liveness check failed. Face the camera and follow the prompt again.',
+          },
+        ],
+        'Liveness check failed',
+      );
     }
     const stored = decryptField(enrollment.descriptorEnc);
     // Reuse the descriptor already extracted above: comparing two 128-d vectors

@@ -152,6 +152,53 @@ window.faceCompareDescriptor = async (descriptor, capture) => {
   if (stored.length !== live.length) return { distance: null };
   return { distance: faceapi.euclideanDistance(stored, live) };
 };
+
+// Landmark geometry for the liveness challenge: where the nose sits relative to
+// the eyes (yaw), how open the eyes are (blink) and how wide the mouth is.
+window.faceLandmarkBox = async (src) => {
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
+  const img = await new Promise((resolve) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => resolve(null);
+    el.src = src;
+  });
+  if (!img) return { found: false };
+  const result = await faceapi
+    .detectSingleFace(img, options)
+    .withFaceLandmarks();
+  if (!result) return { found: false };
+  const lm = result.landmarks;
+  const pts = lm.positions ? lm.positions : null;
+  if (!pts || pts.length < 68) return { found: false };
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  // 68-point layout: 36-41 left eye, 42-47 right eye, 30 nose tip,
+  // 48-59 mouth, 0-16 jaw.
+  const avg = (a) => a.reduce((s, p) => s + p.x, 0) / a.length;
+  const avgY = (a) => a.reduce((s, p) => s + p.y, 0) / a.length;
+  const leftEye = pts.slice(36, 42);
+  const rightEye = pts.slice(42, 48);
+  const eyeL = { x: avg(leftEye), y: avgY(leftEye) };
+  const eyeR = { x: avg(rightEye), y: avgY(rightEye) };
+  const nose = pts[30];
+  const eyeMidX = (eyeL.x + eyeR.x) / 2;
+  const eyeDist = Math.abs(eyeR.x - eyeL.x) || 1;
+  // Yaw: +1 = nose far to the right of the eye midpoint, -1 = far left.
+  const yaw = (nose.x - eyeMidX) / eyeDist;
+  // Eye openness: vertical gap between upper and lower lids vs eye width.
+  const eyeOpen = (eye) => {
+    const w = Math.abs(eye[3].x - eye[0].x) || 1;
+    const h = Math.abs(eye[1].y - eye[5].y);
+    return h / w;
+  };
+  const openL = eyeOpen(leftEye);
+  const openR = eyeOpen(rightEye);
+  // Mouth openness: inner lip gap / mouth width.
+  const mouthW = Math.abs(pts[54].x - pts[48].x) || 1;
+  const mouthOpen = Math.abs(pts[57].y - pts[51].y) / mouthW;
+  return { found: true, yaw, eyeOpen: (openL + openR) / 2, mouthOpen, eyeDist, iw, ih };
+};
 window.ready = true;
 </script>`);
         return;
@@ -481,4 +528,49 @@ export async function shutdownFaceMatcher(): Promise<void> {
   if (!matcher) return;
   await matcher.browser.close();
   await new Promise<void>((resolve) => matcher.server.close(() => resolve()));
+}
+
+export interface LandmarkResult {
+  found: boolean;
+  yaw: number | null;
+  eyeOpen: number | null;
+  mouthOpen: number | null;
+  eyeDist: number | null;
+  iw: number | null;
+  ih: number | null;
+}
+
+/** Landmark geometry for the liveness challenge (yaw, eye openness, mouth). */
+export async function faceLandmarks(dataUrl: string): Promise<LandmarkResult> {
+  const outcome = await evaluateInMatcher((page) =>
+    page.evaluate(
+      (src) =>
+        (
+          window as unknown as {
+            faceLandmarkBox: (s: string) => Promise<{
+              found: boolean;
+              yaw?: number;
+              eyeOpen?: number;
+              mouthOpen?: number;
+              eyeDist?: number;
+              iw?: number;
+              ih?: number;
+            }>;
+          }
+        ).faceLandmarkBox(src),
+      dataUrl,
+    ),
+  );
+  if (!outcome.found) {
+    return { found: false, yaw: null, eyeOpen: null, mouthOpen: null, eyeDist: null, iw: null, ih: null };
+  }
+  return {
+    found: true,
+    yaw: outcome.yaw ?? null,
+    eyeOpen: outcome.eyeOpen ?? null,
+    mouthOpen: outcome.mouthOpen ?? null,
+    eyeDist: outcome.eyeDist ?? null,
+    iw: outcome.iw ?? null,
+    ih: outcome.ih ?? null,
+  };
 }

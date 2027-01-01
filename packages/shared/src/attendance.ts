@@ -41,6 +41,8 @@ export const ClockInInput = z
       .optional(),
     /** Only required when method is BIOMETRIC: WebAuthn assertion from device Face ID / fingerprint. */
     passkeyResponse: z.unknown().optional(),
+    /** Liveness challenge id issued by POST /face/liveness (single use). */
+    livenessId: z.string().trim().max(80).optional(),
   })
   .strict()
   .refine((value) => value.method !== 'PIN' || value.pin !== undefined, {
